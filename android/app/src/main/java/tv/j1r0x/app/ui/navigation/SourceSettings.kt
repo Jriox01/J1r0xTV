@@ -1,6 +1,9 @@
 package tv.j1r0x.app.ui.navigation
 
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -45,6 +48,26 @@ fun SourceSettings(store: SourceStore, refresh: () -> Unit) {
         draft = null
         message = "Сохранено"
     }
+    val context = LocalContext.current
+    var image by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runTask {
+            try {
+                val imported = withContext(Dispatchers.IO) {
+                    require(uri.scheme == "content")
+                    requireNotNull(context.contentResolver.openInputStream(uri)).use { SourceImport.read(it,image) }
+                }
+                draft = imported
+                message = "Проверьте адрес и название. Данные доступа вводятся на устройстве."
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message = "Не удалось прочитать QR или JSON v1. Проверьте формат и отсутствие секретов." }
+        }
+    }
+    fun choose(qr: Boolean) {
+        image = qr
+        try { picker.launch(if (qr) arrayOf("image/png","image/jpeg") else arrayOf("application/json","text/plain","application/octet-stream")) }
+        catch (_: android.content.ActivityNotFoundException) { message = "Нет системного выбора файлов. Используйте ручной ввод." }
+    }
     val edit = draft
     BackHandler(edit != null) { if (!busy) { draft = null; message = "" } }
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -56,6 +79,10 @@ fun SourceSettings(store: SourceStore, refresh: () -> Unit) {
                 Row {
                     Button({ draft = SourceConfiguration(); message = "" }, enabled = !busy) { Text("Добавить API") }
                     TextButton(refresh, enabled = !busy) { Text("Обновить каталог") }
+                }
+                Row {
+                    TextButton({ choose(true) }, enabled = !busy) { Text("QR из изображения") }
+                    TextButton({ choose(false) }, enabled = !busy) { Text("Импорт JSON") }
                 }
                 rows.forEachIndexed { i, source ->
                     Text("${i+1}. ${source.name}")

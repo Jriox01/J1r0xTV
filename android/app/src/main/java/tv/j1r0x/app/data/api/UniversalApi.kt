@@ -10,6 +10,8 @@ import tv.j1r0x.app.utils.*
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+class AccessDenied(message: String) : IllegalStateException(message)
+
 enum class Auth { NONE, BEARER, KEY, BASIC }
 
 data class SourceConfiguration(
@@ -46,15 +48,17 @@ data class SourceConfiguration(
     }
 }
 
-object UniversalApi {
-    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+object UniversalApi : MediaApi()
+
+open class MediaApi(builder: OkHttpClient.Builder = OkHttpClient.Builder()) {
+    private val client = builder.followRedirects(false).followSslRedirects(false)
         .callTimeout(12, TimeUnit.SECONDS).build()
     private val slots = Semaphore(3)
-    private const val LIMIT = 1048576L
+    private val LIMIT = 1048576L
     private val validId = Regex("[A-Za-z0-9_-]{1,100}")
 
     fun decode(status: Int, body: String): JsonObject {
-        if (status == 401 || status == 403) error("Доступ отклонён. Проверьте права и срок действия ключа")
+        if (status == 401 || status == 403) throw AccessDenied("Доступ отклонён. Проверьте права и срок действия ключа")
         check(status == 200) { "Ошибка HTTP $status" }
         return runCatching { Json.parseToJsonElement(body).jsonObject }
             .getOrNull() ?: error("Некорректный JSON")

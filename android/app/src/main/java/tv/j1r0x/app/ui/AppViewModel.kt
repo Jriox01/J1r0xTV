@@ -64,7 +64,7 @@ data class RezkaConfigurationSummary(
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as J1r0xApplication
     private val media = container.media
-    val sourceStore get() = media.store
+    val sourceStore get() = container.sources
     private val library = container.library
     private val providerManager = container.providerManager
     private val startedPlaybackKeys = mutableSetOf<String>()

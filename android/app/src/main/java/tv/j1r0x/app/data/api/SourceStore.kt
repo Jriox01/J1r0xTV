@@ -13,7 +13,7 @@ import java.security.KeyStore
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 
-class SourceStore(context: Context) {
+class SourceStore(context: Context) : tv.j1r0x.app.data.repository.SourceReader {
     private val file = AtomicFile(File(context.noBackupFilesDir,"sources.v1"))
     private val lock = Mutex()
     private val alias = "j1rox.sources.v1"
@@ -34,33 +34,17 @@ class SourceStore(context: Context) {
         }
     }
 
-    suspend fun read() = withContext(Dispatchers.IO) {
+    override suspend fun read() = withContext(Dispatchers.IO) {
         lock.withLock {
             if (!file.baseFile.exists()) return@withLock emptyList<SourceConfiguration>()
             val bytes = file.readFully()
-            val data = cipher(bytes.copyOf(12)).doFinal(bytes,12,bytes.size-12)
-            Json.parseToJsonElement(data.decodeToString()).jsonArray.map {
-                val o = it.jsonObject
-                fun field(k: String) = o.getValue(k).jsonPrimitive.content
-                SourceConfiguration(field("id"),field("name"),field("base"),Auth.valueOf(field("auth")),
-                    field("login"),field("secret"),field("enabled").toBooleanStrict())
-            }
+            SourceCodec.decode(bytes, cipher(bytes.copyOf(12)))
         }
     }
 
     suspend fun save(list: List<SourceConfiguration>) = withContext(Dispatchers.IO) {
         lock.withLock {
-            val data = buildJsonArray {
-                list.forEach {
-                    addJsonObject {
-                        put("id",it.id); put("base",it.base); put("name",it.name)
-                        put("auth",it.auth.name); put("enabled",it.enabled)
-                        put("login",it.login); put("secret",it.secret)
-                    }
-                }
-            }
-            val aes = cipher()
-            val bytes = aes.iv + aes.doFinal(data.toString().encodeToByteArray())
+            val bytes = SourceCodec.encode(list,cipher())
             val out = file.startWrite()
             try {
                 out.write(bytes)
@@ -70,5 +54,30 @@ class SourceStore(context: Context) {
                 throw e
             }
         }
+    }
+}
+
+internal object SourceCodec {
+    fun decode(bytes: ByteArray, aes: Cipher): List<SourceConfiguration> {
+        val data = aes.doFinal(bytes,12,bytes.size-12)
+        return Json.parseToJsonElement(data.decodeToString()).jsonArray.map {
+            val o = it.jsonObject
+            fun field(k: String) = o.getValue(k).jsonPrimitive.content
+            SourceConfiguration(field("id"),field("name"),field("base"),Auth.valueOf(field("auth")),
+                field("login"),field("secret"),field("enabled").toBooleanStrict())
+        }
+    }
+
+    fun encode(list: List<SourceConfiguration>, aes: Cipher): ByteArray {
+        val data = buildJsonArray {
+            list.forEach {
+                addJsonObject {
+                    put("id",it.id); put("base",it.base); put("name",it.name)
+                    put("auth",it.auth.name); put("enabled",it.enabled)
+                    put("login",it.login); put("secret",it.secret)
+                }
+            }
+        }
+        return aes.iv + aes.doFinal(data.toString().encodeToByteArray())
     }
 }
