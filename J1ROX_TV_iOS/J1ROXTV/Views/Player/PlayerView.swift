@@ -94,7 +94,6 @@ import SwiftUI
 
 @MainActor struct PlayerScreen: View {
     @EnvironmentObject private var app: AppViewModel
-    @EnvironmentObject private var together: WatchTogetherManager
     @StateObject private var session: PlaybackSession
     @StateObject private var playerSession: PlayerSession
     @StateObject private var controls: DetailsViewModel
@@ -128,7 +127,7 @@ import SwiftUI
                     })
                 .ignoresSafeArea(.container, edges: [.top, .leading, .trailing])
                 VStack(alignment: .leading, spacing: 8) {
-                    if changing || together.resolving { ProgressView("Загрузка видео…") }
+                    if changing { ProgressView("Загрузка видео…") }
                     if let error = controls.error { Text(error).font(.callout) }
                     if session.switching { ProgressView("Проверка источника…") }
                     if let error = session.error { Text(error).font(.callout) }
@@ -153,7 +152,6 @@ import SwiftUI
         .background(.black)
         .offset(y: dragOffset)
         .background(.black)
-        .modifier(WatchTogetherAlert())
         .accessibilityAction(.escape) { dismissPlayer() }
         .onAppear {
             closed = false
@@ -162,19 +160,8 @@ import SwiftUI
                 historyStarted = true
                 app.library.beginPlayback(session.selection)
             }
-            together.attach(playerSession, onRemoteChange: {
-                changeID = UUID(); changeTask?.cancel(); changeTask = nil
-                metadataTask?.cancel(); metadataTask = nil
-                controls.cancel(); session.cancel(); cancelCountdown(); changing = false
-            }, onSelection: { selection, snapshot in
-                guard !closed else { return }
-                let saved = playerSession.snapshot()
-                app.library.save(PlaybackSelection(source: playerSession.source), position: saved.position, duration: playerSession.duration)
-                session.replace(selection, snapshot: snapshot)
-            })
             playerSession.onEnded = {
                 let endedSelection = PlaybackSelection(source: playerSession.source)
-                // Every SharePlay participant records its own end, not only the countdown owner.
                 app.library.playbackEnded(endedSelection, finalEpisode: controls.isFinalAvailableEpisode(endedSelection.request))
                 scheduleNext()
             }
@@ -184,7 +171,6 @@ import SwiftUI
             playerSession.onFailure = { snapshot, error in
                 guard !closed, !changing else { return }
                 cancelCountdown()
-                if together.recoverPlayback() { return }
                 session.failed(sourceID: session.selection.source.id, snapshot: snapshot, failure: error)
             }
             playerSession.start()
@@ -196,20 +182,6 @@ import SwiftUI
             app.library.continuePlayback(session.selection)
             playerSession.replace(with: session.selection.source)
             synchronizeControls()
-        }
-        .onChange(of: together.isAutomaticAdvanceOwner) { owner in
-            if !owner { cancelCountdown() }
-            else if playerSession.hasEnded { scheduleNext() }
-        }
-        .onChange(of: together.isActive) { active in
-            cancelCountdown()
-            if !active { synchronizeControls() }
-        }
-        .onChange(of: session.error) { error in
-            if let error, together.isActive {
-                together.message = error
-                together.leave()
-            }
         }
         .onDisappear {
             dismissTask?.cancel(); dismissTask = nil
@@ -260,7 +232,6 @@ import SwiftUI
     private func prepareToClose() {
         guard !closed else { return }
         closed = true
-        together.detach(playerSession)
         metadataTask?.cancel(); metadataTask = nil
         changeID = UUID(); changeTask?.cancel(); changeTask = nil
         controls.cancel(); cancelCountdown(); session.cancel()
@@ -279,7 +250,7 @@ import SwiftUI
     }
 
     private func scheduleNext() {
-        guard !closed, !changing, !together.resolving, together.isAutomaticAdvanceOwner,
+        guard !closed, !changing,
               countdownTask == nil, !session.selection.source.url.isFileURL else { return }
         let sourceID = session.selection.source.id
         countdownTask = Task { @MainActor in
@@ -295,22 +266,21 @@ import SwiftUI
             nextEpisode = next; countdown = 5
             for remaining in stride(from: 4, through: 0, by: -1) {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
-                guard !Task.isCancelled, !closed, together.isAutomaticAdvanceOwner, session.selection.source.id == sourceID else { return }
+                guard !Task.isCancelled, !closed, session.selection.source.id == sourceID else { return }
                 if remaining == 0 { playNext() } else { countdown = remaining }
             }
         }
     }
 
     private func playNext() {
-        guard !closed, let next = nextEpisode, !changing, together.isAutomaticAdvanceOwner else { return }
+        guard !closed, let next = nextEpisode, !changing else { return }
         cancelCountdown()
         controls.select(season: next.0)
-        change(episode: next.1, automatic: true)
+        change(episode: next.1)
     }
 
     private func change(source: SourceOption? = nil, translation: TranslationOption? = nil,
-                        episode: EpisodeOption? = nil, event: WatchTogetherMessage.Event? = nil, automatic: Bool = false) {
-        together.localChangeStarted()
+                        episode: EpisodeOption? = nil) {
         let previousMetadata = metadataTask
         metadataTask?.cancel(); metadataTask = nil
         cancelCountdown()
@@ -337,8 +307,6 @@ import SwiftUI
                 let result = try await controls.play(episode: target, resume: episode == nil ? snapshot.position : 0)
                 try Task.checkCancellation()
                 guard !closed, changeID == token else { return }
-                guard !automatic || together.isAutomaticAdvanceOwner else { return }
-                together.publish(result.request, event: event ?? (source != nil ? .changeSource : translation != nil ? .changeVoice : .changeEpisode))
                 session.replace(result, snapshot: episode == nil ? snapshot : nil)
             } catch {
                 if !Task.isCancelled, changeID == token {
@@ -346,7 +314,6 @@ import SwiftUI
                     await controls.synchronize(current)
                     if !Task.isCancelled, changeID == token {
                         controls.error = message
-                        together.localChangeFailed()
                     }
                 }
             }

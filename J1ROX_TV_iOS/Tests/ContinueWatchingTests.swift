@@ -55,7 +55,7 @@ private func expectHistory(_ value: Bool, _ message: String) throws {
     library.save(duplicate, position: 1, duration: 100)
     library.save(first, position: 100, duration: 100)
     library.playbackEnded(final, finalEpisode: true)
-    try expectHistory(library.history.isEmpty, "SharePlay replacement, old progress and duplicate end do not resurrect completed series")
+    try expectHistory(library.history.isEmpty, "Item replacement, old progress and duplicate end do not resurrect completed series")
 
     // A fresh coordinator/context opens the actual SQLite store, not merely the published array.
     let reopened = PersistenceController(storeURL: url)
@@ -70,12 +70,5 @@ private func expectHistory(_ value: Bool, _ message: String) throws {
     library.playbackEnded(movie)
     try expectHistory(library.history.first?.position == 10, "explicit replay saves anew; stale old run cannot overwrite or complete it")
 
-    // Completion is local on each SharePlay device; owner election never gates this API.
-    let peerPersistence = PersistenceController(inMemory: true)
-    let peer = LibraryStore(context: peerPersistence.container.viewContext)
-    peer.beginPlayback(final)
-    peer.save(final, position: 100, duration: 100)
-    peer.playbackEnded(final, finalEpisode: true)
-    try expectHistory(peer.history.isEmpty, "non-owner participant records its own final end")
-    print("PASS ContinueWatchingTests: partial/close/end, series succession/final, restart, favorites, stale SharePlay writes, explicit replay")
+    print("PASS ContinueWatchingTests: partial/close/end, series succession/final, restart, favorites, stale progress writes, explicit replay")
 }

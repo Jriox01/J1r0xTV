@@ -27,9 +27,8 @@ struct RootView:View{
             try? await Task.sleep(for: .seconds(2))
             withAnimation(.easeInOut(duration: 0.6)) { splash = false }
         }
-        .modifier(WatchTogetherAlert())
         .fullScreenCover(item: $app.playback) {
-            PlayerScreen(selection: $0).environmentObject(app).environmentObject(app.watchTogether)
+            PlayerScreen(selection: $0).environmentObject(app)
         }
     }
 }

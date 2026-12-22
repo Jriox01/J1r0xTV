@@ -6,11 +6,8 @@ import Combine
     @Published var isLoading=false; @Published var errorMessage:String?; @Published var playback:PlaybackSelection?
     let catalog=CatalogService(), searchService=SearchService(), detailsService=DetailsService(), streaming=StreamingService(), library:LibraryStore
     private var searchTask:Task<Void,Never>?
-    let watchTogether = WatchTogetherManager()
     init(library:LibraryStore){
         self.library=library
-        watchTogether.onOpen = { [weak self] in self?.playback = $0 }
-        watchTogether.startListening()
     }
     private var generation = UUID()
 

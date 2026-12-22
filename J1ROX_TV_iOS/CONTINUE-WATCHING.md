@@ -18,12 +18,9 @@ LibraryStore.playbackEnded. Закрытие Player, пауза, ошибка и
 старым строкам прогресса неоткуда восстановиться.
 
 На время открытого Player LibraryStore блокирует последующие записи завершённого
-контента: периодический progress, закрытие, повтор конца и замена item через SharePlay
+контента: периодический progress, закрытие, повтор конца и замена item
 не создают историю заново. UUID текущего PlaybackSource отсекает записи старого item.
 Явное открытие нового Player разрешает повторный просмотр и новое сохранение позиции.
-
-Каждый участник SharePlay обрабатывает собственное фактическое завершение независимо
-от владельца countdown. Новых сетевых команд окончания или перемотки не добавлено.
 
 Если метаданные сериала ещё не готовы, LibraryStore отдельно проверяет их, не меняя
 селекторы Player. Проверка может закончиться после закрытия экрана; явный повторный
@@ -38,13 +35,13 @@ LibraryStore.playbackEnded. Закрытие Player, пауза, ошибка и
 Tests/ContinueWatchingTests.swift проверяет частичный просмотр, закрытие у конца,
 фактический конец фильма, обычную серию, границу сезонов, конец сериала, повторное
 открытие SQLite новым Core Data container, сохранность избранного, поздние записи
-SharePlay и явный повторный просмотр. Tests/SeriesTests.swift проверяет существующий
+прогресса и явный повторный просмотр. Tests/SeriesTests.swift проверяет существующий
 поиск следующей серии/сезона и отличает финальную серию от неизвестной/ошибки.
 Оба включены в Tests/run-provider-tests.sh для Debug/Release.
 
 На Windows: выполнены статический разбор изменённых Swift-файлов и проверка diff.
 Swift-тесты и iOS build здесь не выполнялись: нет Swift compiler/Xcode/iOS SDK.
 На Mac нужно выполнить `bash Tests/run-provider-tests.sh` из каталога iOS и
-проверить конец реального видео, countdown и SharePlay на двух iPhone.
+проверить конец реального видео, countdown на iPhone.
 
 [Apple: уведомление фактического конца AVPlayerItem](https://developer.apple.com/documentation/avfoundation/avplayeritem/didplaytoendtimenotification)

@@ -270,7 +270,6 @@ struct ProviderTests {
         try await runPlaybackTests()
         try await runSeriesTests()
         try runContinueWatchingTests()
-        try await runWatchTogetherTests()
         try await runDownloadTests()
         try require(APIEndpoint().address.isEmpty && APIEndpoint().token.isEmpty, "No default credentials")
         try require(try APIRole.route("api/list") == .catalog, "Catalog routing")
