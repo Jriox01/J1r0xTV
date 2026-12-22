@@ -64,6 +64,7 @@ data class RezkaConfigurationSummary(
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as J1r0xApplication
     private val media = container.media
+    val sourceStore get() = media.store
     private val library = container.library
     private val providerManager = container.providerManager
     private val startedPlaybackKeys = mutableSetOf<String>()
@@ -98,10 +99,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadCatalog("movie", true)
     }
 
-    fun loadCatalog(type: String, initial: Boolean = false) = viewModelScope.launch {
+    private var catalogRequest: kotlinx.coroutines.Job? = null
+    val catalogPage = MutableStateFlow(1)
+    private var activeQuery: String? = null
+    private var activeType = "movie"
+
+    fun changePage(delta: Int) {
+        val page = (catalogPage.value + delta).coerceAtLeast(1)
+        loadCatalog(activeType, page = page, query = activeQuery)
+    }
+
+    fun loadCatalog(type: String, initial: Boolean = false, page: Int = 1, query: String? = null) = viewModelScope.launch {
+        catalogRequest?.cancel()
+        catalogRequest = coroutineContext[kotlinx.coroutines.Job]
+        catalogPage.value = page
+        activeType = type
+        activeQuery = query
         catalog.value = UiState.Loading
         if (initial) splash.value = SplashState("Загрузка каталога...")
-        val result = runCatching { media.catalog(type) }
+        val result = runCatching {
+            if (query == null) media.catalog(type,page) else media.search(query,page)
+        }
+        if (!coroutineContext[kotlinx.coroutines.Job]!!.isActive) return@launch
         catalog.value = result.fold(
             { if (it.isEmpty()) UiState.Empty else UiState.Content(it) },
             { UiState.Error(it.message ?: "Ошибка сети") },
@@ -116,14 +135,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun search(query: String) = viewModelScope.launch {
-        if (query.isBlank()) return@launch
-        catalog.value = UiState.Loading
-        val result = runCatching { media.search(query) }
-        catalog.value = result.fold(
-            { if (it.isEmpty()) UiState.Empty else UiState.Content(it) },
-            { UiState.Error(it.message ?: "Ошибка поиска") },
-        )
+    fun search(query: String) {
+        if (query.isNotBlank()) loadCatalog(activeType, query = query)
     }
 
     fun open(item: MediaItem) = viewModelScope.launch {
@@ -223,7 +236,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 continue
             }
-            if (BuildConfig.DEBUG) Log.d("J1r0xTV", "translation=${translations.first().second}")
             providerManager.registerStatus(
                 ATODO_PROVIDER_ID,
                 ProviderStatus.SUCCESS,
@@ -374,6 +386,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         request: PlaybackRequest,
         attemptedProviderIds: Set<String>,
     ): Boolean {
+        if (item.id.startsWith("api:")) return false
         playbackStatus.value = "Основной источник недоступен. Пробуем резервный…"
         val result = providerManager.resolve(
             identity = item.toMediaIdentity(),
@@ -390,7 +403,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun handlePlaybackError(selection: PlaybackSelection, error: Throwable, positionMs: Long) {
-        if (selection.fallbackAttempted || playbackFallbackInProgress) {
+        if (selection.item.id.startsWith("api:") || selection.fallbackAttempted || playbackFallbackInProgress) {
             playback.value = null
             playbackStatus.value = null
             details.value = details.value.copy(loading = false, error = "Рабочий источник не найден.")
@@ -471,7 +484,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             resumePositionMs = entry.positionMs,
         )
         val result = runCatching {
-            providerManager.resolve(
+            container.apiPlayback.resolve(
                 identity = item.toMediaIdentity(),
                 request = request,
                 preferredProviderId = entry.providerId.ifBlank { ATODO_PROVIDER_ID },

@@ -22,10 +22,11 @@ import tv.j1r0x.app.data.repository.MediaRepository
 
 class J1r0xApplication:Application(),ImageLoaderFactory{
     lateinit var database:J1r0xDatabase; lateinit var settings:SettingsStore
-    val media by lazy{MediaRepository()}; lateinit var library:LibraryRepository
+    val media by lazy{MediaRepository(tv.j1r0x.app.data.api.SourceStore(this))}; lateinit var library:LibraryRepository
     val rezkaConfig by lazy { RezkaConfig.fromBuildConfig() }
     private val atodoProvider by lazy { AtodoProvider(media) }
     private val rezkaProvider by lazy { RezkaProvider(rezkaConfig) }
+    val apiPlayback by lazy { ProviderManager(listOf(atodoProvider)) }
     val providerManager by lazy {
         ProviderManager(
             providers = listOf(atodoProvider) + buildVariantProviders(rezkaProvider),
