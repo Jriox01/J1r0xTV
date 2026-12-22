@@ -31,7 +31,7 @@ API настраивается в `J1ROXTV/Networking/APIConfig.swift`. Общи
 ## Установка на iPhone
 
 1. В Signing & Capabilities выберите Apple ID / Team.
-2. При необходимости замените `com.jirox.jiroxtv` на уникальный Bundle Identifier.
+2. При необходимости замените `com.jirox.jiroxtv.VYN4RAL97D` на уникальный Bundle Identifier.
 3. Подключите iPhone и включите Developer Mode.
 4. Выберите iPhone как destination и нажмите Run.
 5. Если iOS запросит подтверждение, разрешите доверие сертификату разработчика в настройках устройства.
@@ -90,7 +90,7 @@ git push -u origin main
 
 1. Откройте developer.apple.com/account.
 2. Перейдите **Certificates, Identifiers & Profiles → Identifiers → + → App IDs → App**.
-3. Description: `J1ROX TV`; Explicit Bundle ID: `com.jirox.jiroxtv`.
+3. Description: `J1ROX TV`; Explicit Bundle ID: `com.jirox.jiroxtv.VYN4RAL97D`.
 4. Team ID находится в **Membership details**. Скопируйте 10-символьное значение.
 
 Если Bundle ID уже занят или принадлежит другой команде, выберите уникальный ID и одинаково замените его в App Store Connect, `codemagic.yaml` (`BUNDLE_ID`) и Xcode build settings.
@@ -99,7 +99,7 @@ git push -u origin main
 
 1. Откройте appstoreconnect.apple.com → **My Apps → + → New App**.
 2. Platforms: iOS; Name: `J1ROX TV`; Primary Language: нужный язык.
-3. Bundle ID: зарегистрированный `com.jirox.jiroxtv`; SKU: например `jirox-tv-ios`.
+3. Bundle ID: зарегистрированный `com.jirox.jiroxtv.VYN4RAL97D`; SKU: например `jirox-tv-ios`.
 4. Откройте **Users and Access → Integrations → App Store Connect API → +**.
 5. Название ключа: `Codemagic`; Access: **App Manager**; нажмите Generate.
 6. Сохраните показанные **Issuer ID** и **Key ID**.
