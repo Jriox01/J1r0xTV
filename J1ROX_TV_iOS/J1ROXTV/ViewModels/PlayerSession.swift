@@ -67,7 +67,7 @@ import UIKit
         }
         // Offline assets use the system local URL, without network headers/resolution.
         #if DEBUG
-        print("[Player] Final stream URL: \(source.url.absoluteString)")
+        print("[Player] Final stream URL: \(PlaybackDiagnostics.url(source.url))")
         #endif
         let asset = source.url.isFileURL ? AVURLAsset(url: source.url) : AVURLAsset(url: source.url, options: options)
         #if DEBUG
@@ -221,7 +221,7 @@ import UIKit
         guard let event = item.errorLog()?.events.last else { return }
         #if DEBUG
         // AVKit can fail on a child playlist, segment or key rather than the initial URL.
-        if let uri = event.uri { print("[Player] Failed resource URL: \(uri)") }
+        if let uri = event.uri { print("[Player] Failed resource URL: \(PlaybackDiagnostics.url(URL(string: uri)))") }
         #endif
         let detail = "errorLog domain=\(event.errorDomain) code=\(event.errorStatusCode) failedURL=\(PlaybackDiagnostics.url(event.uri.flatMap(URL.init(string:))))"
         lastError = detail

@@ -45,8 +45,13 @@ extension JSONValue {
 
 final class AtodoProvider: VideoProvider, @unchecked Sendable {
     let id = "atodo"
-    let name = "Atodo"
-    let availability = ProviderAvailability.available
+    let name = "API"
+    var availability: ProviderAvailability {
+        if client is APIClient, (try? APIConfig.endpoint(.playback)) == nil {
+            return .unsupported(reason: "Укажите API воспроизведения")
+        }
+        return .available
+    }
     private let client: any ProviderAPI
     private let details: DetailsService
     init(client: any ProviderAPI = APIClient.shared) {
@@ -97,13 +102,18 @@ final class AtodoProvider: VideoProvider, @unchecked Sendable {
         return qualities.compactMap { quality, value -> DownloadVariant? in
             guard let url = URL(string: value.text), DownloadVariant.isDirectFile(url) else { return nil }
             return DownloadVariant(url: url, quality: Int(quality) == nil ? quality : quality + "p",
-                expectedBytes: nil, headers: APIConfig.headers, expiresAt: Self.expiration(metadata["expires_at"]))
+                expectedBytes: nil, headers: [:], expiresAt: Self.expiration(metadata["expires_at"]))
         }.sorted { $0.quality.localizedStandardCompare($1.quality) == .orderedDescending }
+    }
+
+    private func enriched(_ item: MediaItem) async throws -> MediaItem {
+        do { return try await details.details(type: item.mediaType, id: item.id) }
+        catch APISettingsError.missing(.metadata) { return item }
     }
 
     private func selectedContainer(for request: PlaybackRequest) async throws -> (PlaybackRequest, [String: JSONValue]) {
         guard let sourceID = request.sourceID else { throw ProviderError.selectionUnavailable }
-        let full = try await details.details(type: request.media.mediaType, id: request.media.id)
+        let full = try await enriched(request.media)
         let content = try await content(for: full, sourceID: sourceID)
         let options = translations(in: content)
         let translation: TranslationOption?
@@ -134,7 +144,7 @@ final class AtodoProvider: VideoProvider, @unchecked Sendable {
     }
 
     func sources(for input: MediaItem) async throws -> (MediaItem, [SourceOption]) {
-        let item = input.mediaType == "tv" ? try await details.details(type: "tv", id: input.id) : input
+        let item = input.mediaType == "tv" ? try await enriched(input) : input
         let payload = try await client.get(path: "api/source/list", query: canonical(item))
         let balancers = unwrapObject(payload)["balancers"]?.array ?? []
         return (item, balancers.compactMap { value in
@@ -180,7 +190,7 @@ final class AtodoProvider: VideoProvider, @unchecked Sendable {
         // ATODO also returns signed MP4 endpoints without a filename/extension.
         // PlaybackSourceValidator checks their actual HTTP response before AVPlayer starts.
         guard let url = urls.first(where: { $0.pathExtension.lowercased() == "m3u8" }) ?? urls.first(where: { $0.pathExtension.lowercased() == "mp4" }) ?? urls.first else { throw StreamingError.noCompatibleSource }
-        return PlaybackSource(request: request, url: url, providerID: id, providerName: name, headers: ["Referer": APIConfig.headers["Referer"]!, "Origin": APIConfig.headers["Origin"]!, "User-Agent": APIConfig.headers["User-Agent"]!],
+        return PlaybackSource(request: request, url: url, providerID: id, providerName: name, headers: [:],
             expiresAt: Self.expiration(metadata["expires_at"]), quality: metadata.text("quality").nilIfEmpty)
     }
 

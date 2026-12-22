@@ -4,7 +4,7 @@ import Combine
 @MainActor final class DetailsViewModel: ObservableObject {
     @Published var item:MediaItem; @Published var sources:[SourceOption]=[]; @Published var translations:[TranslationOption]=[]
     @Published var selectedTranslation:TranslationOption?; @Published var seasons:[SeasonOption]=[]; @Published var selectedSeason:SeasonOption?; @Published var episodes:[EpisodeOption]=[]
-    @Published private(set) var providerName = "Atodo"
+    @Published private(set) var providerName = "API"
     @Published var loading=false; @Published var error:String?
     @Published var selectedEpisode: String?
     private var generation = UUID()
@@ -14,7 +14,7 @@ import Combine
     func cancel() { generation = UUID() }
     private let details=DetailsService(); private let streaming:StreamingService
     init(item:MediaItem,streaming:StreamingService){self.item=item;self.streaming=streaming}
-    func load() async { loading=true;error=nil;do{item=try await details.details(type:item.mediaType,id:item.id)}catch{self.error="Не удалось получить данные фильма"};loading=false }
+    func load() async { guard (try? APIConfig.endpoint(.metadata)) != nil else { return }; loading=true;error=nil;do{item=try await details.details(type:item.mediaType,id:item.id)}catch{self.error="Не удалось получить данные фильма"};loading=false }
     func prepare() async {
         guard !loading else { return }
         loading = true; error = nil

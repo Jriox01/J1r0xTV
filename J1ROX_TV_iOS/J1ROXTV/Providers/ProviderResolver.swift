@@ -14,7 +14,7 @@ struct ProviderResolver: Sendable {
     let checker: any PlaybackSourceChecking
     let timeout: TimeInterval
 
-    // Optional providers must be explicitly injected; normal startup/playback uses ATODO.
+    // The existing parser sends requests only to the configured playback endpoint.
     init(providers: [any VideoProvider] = [AtodoProvider()],
          checker: any PlaybackSourceChecking = PlaybackSourceValidator(), timeout: TimeInterval = 15) {
         self.providers = providers

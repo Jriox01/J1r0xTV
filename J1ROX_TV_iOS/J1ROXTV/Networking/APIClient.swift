@@ -17,28 +17,14 @@ extension ProviderAPI {
 
 actor APIClient: ProviderAPI {
     static let shared = APIClient()
-    private let session: URLSession
     private let logger = Logger(subsystem: "com.jirox.jiroxtv", category: "API")
 
-    init() {
-        let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = APIConfig.timeout
-        configuration.timeoutIntervalForResource = 40
-        configuration.httpCookieStorage = .shared
-        configuration.httpShouldSetCookies = true
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        session = URLSession(configuration: configuration)
-    }
-
     func get(path: String, query: [String: String] = [:]) async throws -> JSONValue {
-        var components = URLComponents(url: APIConfig.baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
-        components.queryItems = query.isEmpty ? nil : query.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let url = components.url else { throw APIError.invalidResponse }
-        var request = URLRequest(url: url, timeoutInterval: APIConfig.timeout)
-        APIConfig.headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
-        logger.debug("GET \(path, privacy: .public)")
+        let endpoint = try APIConfig.endpoint(APIRole.route(path))
+        var request = try endpoint.request(path: path, query: query)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await APIRedirectPolicy.session.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
             guard (200..<300).contains(http.statusCode) else { throw APIError.http(http.statusCode) }
             guard !data.isEmpty else { throw APIError.emptyResponse }

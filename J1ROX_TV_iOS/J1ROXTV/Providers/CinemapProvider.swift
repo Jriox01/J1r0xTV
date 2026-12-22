@@ -5,18 +5,6 @@ struct CinemapProvider: VideoProvider {
     let id = "cinemap"
     let name = "Cinemap"
 
-    // =========================================================
-    // ВПИШИ СЮДА АДРЕС СВОЕГО / РАЗРЕШЁННОГО VIDEO API
-    //
-    // Например:
-    // https://api.mysite.kz/video/
-    //
-    // Тогда будут использоваться:
-    //
-    // POST https://api.mysite.kz/video/content
-    // POST https://api.mysite.kz/video/playback
-    // =========================================================
-
     private static let apiBaseURLString = ""
 
     private let client: SourceAPIClient?

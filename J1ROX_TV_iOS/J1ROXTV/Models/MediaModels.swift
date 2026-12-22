@@ -27,8 +27,8 @@ struct MediaItem: Identifiable, Hashable, Codable, Sendable {
             title: raw.text("title", "name", "title_ru", "name_ru", "localized_name", "label").nilIfEmpty ?? "Без названия",
             originalTitle: raw.text("original_title", "original_name", "title_en", "name_en"),
             overview: raw.text("overview", "description", "plot", "about", "text"),
-            posterURL: imageURL(raw.text("poster_path", "poster", "poster_url", "image", "cover")),
-            backdropURL: imageURL(raw.text("backdrop_path", "backdrop", "backdrop_url", "background")),
+            posterURL: raw.text("poster_path", "poster", "poster_url", "image", "cover"),
+            backdropURL: raw.text("backdrop_path", "backdrop", "backdrop_url", "background"),
             year: String(date.prefix(4)), rating: String(raw.text("vote_average", "rating", "kinopoisk_rating", "imdb_rating").prefix(4)),
             genres: genres, duration: raw.text("runtime", "duration"), raw: raw)
     }
@@ -46,9 +46,4 @@ struct PlaybackSelection: Identifiable, Sendable {
     var request: PlaybackRequest { source.request }
 }
 
-private func imageURL(_ value: String) -> String {
-    if value.hasPrefix("//") { return "https:" + value }
-    if value.hasPrefix("/") { return "https://image.tmdb.org/t/p/w780" + value }
-    return value
-}
 private extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }

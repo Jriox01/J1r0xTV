@@ -491,12 +491,11 @@ import AVFoundation
         return error.localizedDescription
     }
     private func cachePoster(for entry: DownloadRecord) {
-        guard let url = URL(string: entry.media.posterURL), ["http", "https"].contains(url.scheme) else { return }
-        var request = URLRequest(url: url)
+        guard let url = URL(string: entry.media.posterURL), var request = APIConfig.imageRequest(url) else { return }
         request.allowsCellularAccess = !settings.wifiOnly
         Task {
             do {
-                let (temporary, response) = try await URLSession.shared.download(for: request)
+                let (temporary, response) = try await APIRedirectPolicy.session.download(for: request)
                 defer { try? FileManager.default.removeItem(at: temporary) }
                 guard (response as? HTTPURLResponse)?.statusCode == 200,
                       (try temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max) < 5_000_000,

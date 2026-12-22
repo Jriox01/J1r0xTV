@@ -12,8 +12,34 @@ import Combine
         watchTogether.onOpen = { [weak self] in self?.playback = $0 }
         watchTogether.startListening()
     }
-    func loadHome() async { isLoading=true; errorMessage=nil; do { async let m=catalog.catalog(type:"movie"); async let s=catalog.catalog(type:"tv"); (movies,series)=try await(m,s) } catch { errorMessage="Не удалось загрузить каталог"; debugPrint(error) }; isLoading=false }
-    func search(_ query:String){ searchTask?.cancel(); guard !query.trimmingCharacters(in:.whitespaces).isEmpty else {searchResults=[];return}; searchTask=Task { try? await Task.sleep(for:.milliseconds(450)); guard !Task.isCancelled else{return}; isLoading=true; do{searchResults=try await searchService.search(query)}catch is CancellationError{}catch{errorMessage="Не удалось выполнить поиск";debugPrint(error)};isLoading=false } }
+    private var generation = UUID()
+
+    func settingsChanged() {
+        generation = UUID()
+        searchTask?.cancel()
+        movies = []; series = []; searchResults = []
+        errorMessage = nil
+        isLoading = false
+        Task { await loadHome() }
+    }
+
+    func loadHome() async {
+        guard (try? APIConfig.endpoint(.catalog)) != nil else { return }
+        let current = generation
+        isLoading = true
+        errorMessage = nil
+        defer { if current == generation { isLoading = false } }
+        do {
+            async let m = catalog.catalog(type: "movie")
+            async let s = catalog.catalog(type: "tv")
+            let results = try await (m, s)
+            guard current == generation else { return }
+            (movies, series) = results
+        } catch {
+            if current == generation { errorMessage = "Не удалось загрузить каталог" }
+        }
+    }
+    func search(_ query:String){ searchTask?.cancel(); guard !query.trimmingCharacters(in:.whitespaces).isEmpty else {searchResults=[];return}; searchTask=Task { try? await Task.sleep(for:.milliseconds(450)); guard !Task.isCancelled else{return}; isLoading=true; do{let results=try await searchService.search(query);guard !Task.isCancelled else{return};searchResults=results}catch{guard !Task.isCancelled else{return};errorMessage="Не удалось выполнить поиск"};isLoading=false } }
     func continueWatching(_ entry: WatchProgressEntity) async {
         guard let media = library.media(from: entry.rawJSON) else { return }
         if let local = DownloadManager.shared.records.first(where: {
