@@ -14,9 +14,7 @@ import tv.j1r0x.app.data.datastore.SettingsStore
 import tv.j1r0x.app.data.provider.ProviderLogger
 import tv.j1r0x.app.data.provider.ProviderManager
 import tv.j1r0x.app.data.provider.atodo.AtodoProvider
-import tv.j1r0x.app.data.provider.buildVariantProviders
 import tv.j1r0x.app.data.provider.rezka.RezkaConfig
-import tv.j1r0x.app.data.provider.rezka.RezkaProvider
 import tv.j1r0x.app.data.repository.LibraryRepository
 import tv.j1r0x.app.data.repository.MediaRepository
 
@@ -24,13 +22,12 @@ class J1r0xApplication:Application(),ImageLoaderFactory{
     lateinit var database:J1r0xDatabase; lateinit var settings:SettingsStore
     val sources by lazy { tv.j1r0x.app.data.api.SourceStore(this) }
     val media by lazy{MediaRepository(sources)}; lateinit var library:LibraryRepository
-    val rezkaConfig by lazy { RezkaConfig.fromBuildConfig() }
+    val rezkaConfig by lazy { RezkaConfig("", null, false) }
     private val atodoProvider by lazy { AtodoProvider(media) }
-    private val rezkaProvider by lazy { RezkaProvider(rezkaConfig) }
     val apiPlayback by lazy { ProviderManager(listOf(atodoProvider)) }
     val providerManager by lazy {
         ProviderManager(
-            providers = listOf(atodoProvider) + buildVariantProviders(rezkaProvider),
+            providers = listOf(atodoProvider),
             logger = ProviderLogger { message ->
                 if (BuildConfig.DEBUG) Log.d("J1r0xProvider", message)
             },

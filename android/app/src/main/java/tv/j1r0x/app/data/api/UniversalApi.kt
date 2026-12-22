@@ -12,6 +12,13 @@ import java.util.concurrent.TimeUnit
 
 class AccessDenied(message: String) : IllegalStateException(message)
 
+enum class ApiRole(val label: String, val feature: String) {
+    CATALOG("Каталог", "catalog"),
+    PLAYBACK("Воспроизведение", "playback"),
+    IMAGES("Постеры и фоны", "images"),
+    METADATA("Метаданные", "metadata")
+}
+
 enum class Auth { NONE, BEARER, KEY, BASIC }
 
 data class SourceConfiguration(
@@ -21,7 +28,9 @@ data class SourceConfiguration(
     val auth: Auth = Auth.NONE,
     val login: String = "",
     val secret: String = "",
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val role: ApiRole = ApiRole.CATALOG,
+    val catalogId: String = ""
 ) {
     override fun toString() = "Source($id)"
 
@@ -79,16 +88,16 @@ open class MediaApi(builder: OkHttpClient.Builder = OkHttpClient.Builder()) {
             }
         }
 
-    fun capabilities(info: JsonObject): String {
+    fun capabilities(info: JsonObject, role: ApiRole = ApiRole.CATALOG): String {
         val features = (info["features"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
         check(info["api"] == JsonPrimitive("j1rox/1") &&
-            features.containsAll(listOf("catalog","search","details","playback"))) { "Несовместимый API" }
-        return "Сервер доступен, доступ разрешён • каталог, поиск, карточки, видео"
+            features.contains(role.feature) && (role != ApiRole.CATALOG || features.containsAll(listOf("search","details")))) { "Несовместимый API" }
+        return "Сервер доступен, доступ разрешён • ${role.label}"
     }
 
     suspend fun verify(source: SourceConfiguration): String {
-        val status = capabilities(get(source,"info"))
-        page(source,"movie",1,null)
+        val status = capabilities(get(source,"info"),source.role)
+        if (source.role == ApiRole.CATALOG) page(source,"movie",1,null)
         return status
     }
 

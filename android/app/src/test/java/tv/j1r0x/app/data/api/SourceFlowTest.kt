@@ -1,7 +1,5 @@
 package tv.j1r0x.app.data.api
 
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.runBlocking
 import okhttp3.*
 import okhttp3.mockwebserver.*
@@ -16,27 +14,6 @@ import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 
 class SourceFlowTest {
-    private fun config(base: String) =
-        """{"version":1,"name":"Demo","base":"$base","auth":"BEARER"}"""
-
-    private fun qr(json: String): SourceConfiguration {
-        val bits = QRCodeWriter().encode(json,BarcodeFormat.QR_CODE,512,512)
-        return SourceImport.qr(512,512,IntArray(512*512) { if (bits[it%512,it/512]) -16777216 else -1 })
-    }
-
-    @Test fun importRejectsSecretsAndUnsupportedVersions() {
-        val json = config("https://example.org/v1")
-        for (bad in listOf(json.replace(":1,",":2,"),json.replace("v1","v1?token=x"),
-            json.replace("example","user:pass@example"), json.dropLast(1) + ""","secret":"x"}""",
-            json.replace("https","http"),json.replace("BEARER","UNKNOWN"))) {
-            assertThrows(IllegalArgumentException::class.java) { SourceImport.parse(bad) }
-        }
-        assertThrows(IllegalArgumentException::class.java) { SourceImport.read(ByteArray(4097).inputStream(),false) }
-        assertEquals("",SourceImport.read(json.byteInputStream(),false).secret)
-        assertEquals(Auth.BEARER,qr(json).auth)
-        assertThrows(IllegalArgumentException::class.java) { qr(json.dropLast(1) + ""","token":"x"}""") }
-    }
-
     private val key = KeyGenerator.getInstance("AES").generateKey()
     private fun encrypt(rows: List<SourceConfiguration>) = SourceCodec.encode(rows,
         Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE,key) })
@@ -46,7 +23,7 @@ class SourceFlowTest {
         })
 
     @Test fun encryptedRoundTripAndTamperDetection() {
-        val a = SourceImport.parse(config("https://example.org")).copy(secret="fixture-value")
+        val a = SourceConfiguration(name="Test",base="https://example.org",auth=Auth.BEARER).copy(secret="fixture-value")
         val rows = listOf(a.copy(enabled=false),a.copy(id="second",name="Edited"))
         val file = java.io.File.createTempFile("sources-", ".bin")
         val bytes = try {
@@ -84,8 +61,13 @@ class SourceFlowTest {
                         if (auth != null) return MockResponse().setResponseCode(403)
                         return MockResponse().setBody(Buffer().write(video))
                     }
-                    if (auth != "Bearer valid") return MockResponse().setResponseCode(if (auth == "Bearer expired") 403 else 401)
+                    val role = path.pathSegments.first()
+                    val expected = if (role == "v1") "valid" else role
+                    if (auth != "Bearer $expected") return MockResponse().setResponseCode(if (auth == "Bearer expired") 403 else 401)
                     return MockResponse().setBody(when (path.encodedPath) {
+                        "/images/info","/metadata/info","/playback/info" -> """{"api":"j1rox/1","features":["$role"]}"""
+                        "/images/images" -> """{"items":[{"id":"42","poster":"https://example.org/a.png","backdrop":"https://example.org/b.png"}]}"""
+                        "/metadata/metadata" -> """{"items":[{"id":"42","rating":"8.5","overview":"Demo"}]}"""
                         "/v1/info" -> """{"api":"j1rox/1","features":["catalog","search","details","playback"]}"""
                         "/v1/catalog" -> when {
                             path.queryParameter("page") == "2" -> """{"items":[]}"""
@@ -95,14 +77,14 @@ class SourceFlowTest {
                         "/v1/search" -> if (path.queryParameter("q") == "А & Б") """{"items":[$movie,$tv]}""" else "{}"
                         "/v1/details/movie/42" -> movie
                         "/v1/details/tv/42" -> tv
-                        "/v1/playback/movie/42" -> """{"translations":[{"id":"ru",$streams}]}"""
-                        "/v1/playback/tv/42" -> """{"translations":[{"id":"ru","seasons":[{"season_number":1,"episodes":[{"episode_number":2,"data":{"id":"ep"}}]}]}]}"""
-                        "/v1/streams/ep" -> """{$streams}"""
+                        "/playback/playback/movie/42" -> """{"translations":[{"id":"ru",$streams}]}"""
+                        "/playback/playback/tv/42" -> """{"translations":[{"id":"ru","seasons":[{"season_number":1,"episodes":[{"episode_number":2,"data":{"id":"ep"}}]}]}]}"""
+                        "/playback/streams/ep" -> """{$streams}"""
                         else -> return MockResponse().setResponseCode(404)
                     })
                 }
             }
-            val source = qr(config(base)).copy(secret="valid")
+            val source = SourceConfiguration(name="Demo",base=base,auth=Auth.BEARER).copy(secret="valid")
             api.verify(source)
             val broken = source.copy(id="other",secret="expired")
             for (token in listOf("wrong","expired")) {
@@ -111,13 +93,29 @@ class SourceFlowTest {
             }
             val denied = MediaRepository(SourceReader { listOf(broken) },api)
             assertTrue(runCatching { denied.catalog("movie") }.exceptionOrNull() is AccessDenied)
-            val saved = encrypt(listOf(broken,source))
+            val services = ApiRole.entries.drop(1).map { role ->
+                source.copy(id=role.feature, role=role, catalogId=source.id, secret=role.feature,
+                    base=server.url("/${role.feature}/").toString()).also { api.verify(it) }
+            }
+            val saved = encrypt(listOf(broken,source) + services)
+            val empty = MediaRepository(SourceReader { emptyList() },api)
+            val count = server.requestCount
+            assertTrue(runCatching { empty.catalog("movie") }.isFailure)
+            assertEquals(count,server.requestCount)
+            val disabled = MediaRepository(SourceReader { listOf(source) + services.map { it.copy(enabled=false) } },api)
+            val plain = disabled.catalog("movie").single()
+            assertEquals("",plain.poster)
+            assertTrue(runCatching { disabled.sources(plain) }.isFailure)
             val repo = MediaRepository(SourceReader { decrypt(saved) },api)
             assertTrue(repo.catalog("movie",2).isEmpty())
             val found = repo.search("А & Б")
             assertEquals(2,found.size)
             for (type in listOf("movie","tv")) {
                 val item = repo.catalog(type).single()
+                assertEquals("https://example.org/a.png",item.poster)
+                assertEquals("https://example.org/b.png",item.backdrop)
+                assertEquals("8.5",item.rating)
+                assertEquals("Demo",repo.details(type,item.id).overview)
                 assertEquals(item,found.single { it.type == type })
                 val req = PlaybackRequest(providerMediaId=item.id,resumePositionMs=300)
                 val result = AtodoProvider(repo).resolve(item.toMediaIdentity(),req)

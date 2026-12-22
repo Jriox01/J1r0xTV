@@ -64,7 +64,9 @@ internal object SourceCodec {
             val o = it.jsonObject
             fun field(k: String) = o.getValue(k).jsonPrimitive.content
             SourceConfiguration(field("id"),field("name"),field("base"),Auth.valueOf(field("auth")),
-                field("login"),field("secret"),field("enabled").toBooleanStrict())
+                field("login"),field("secret"),field("enabled").toBooleanStrict(),
+                o["role"]?.let { ApiRole.valueOf(field("role")) } ?: ApiRole.CATALOG,
+                o["catalogId"]?.jsonPrimitive?.content.orEmpty())
         }
     }
 
@@ -74,6 +76,7 @@ internal object SourceCodec {
                 addJsonObject {
                     put("id",it.id); put("base",it.base); put("name",it.name)
                     put("auth",it.auth.name); put("enabled",it.enabled)
+                    put("role",it.role.name); put("catalogId",it.catalogId)
                     put("login",it.login); put("secret",it.secret)
                 }
             }

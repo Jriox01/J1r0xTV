@@ -1,9 +1,6 @@
 package tv.j1r0x.app.ui.navigation
 
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -43,35 +40,21 @@ fun SourceSettings(store: SourceStore, refresh: () -> Unit) {
         }
     }
     suspend fun persist(updated: List<SourceConfiguration>) {
+        val conflict = updated.filter { it.enabled && it.role != ApiRole.CATALOG }
+            .groupBy { it.catalogId to it.role }.any { it.value.size > 1 }
+        if (conflict) {
+            message = "Сначала отключите действующий API этого типа для каталога"
+            return
+        }
         store.save(updated)
         list = updated
         draft = null
         message = "Сохранено"
     }
-    val context = LocalContext.current
-    var image by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runTask {
-            try {
-                val imported = withContext(Dispatchers.IO) {
-                    require(uri.scheme == "content")
-                    requireNotNull(context.contentResolver.openInputStream(uri)).use { SourceImport.read(it,image) }
-                }
-                draft = imported
-                message = "Проверьте адрес и название. Данные доступа вводятся на устройстве."
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { message = "Не удалось прочитать QR или JSON v1. Проверьте формат и отсутствие секретов." }
-        }
-    }
-    fun choose(qr: Boolean) {
-        image = qr
-        try { picker.launch(if (qr) arrayOf("image/png","image/jpeg") else arrayOf("application/json","text/plain","application/octet-stream")) }
-        catch (_: android.content.ActivityNotFoundException) { message = "Нет системного выбора файлов. Используйте ручной ввод." }
-    }
     val edit = draft
     BackHandler(edit != null) { if (!busy) { draft = null; message = "" } }
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Источники контента", style = MaterialTheme.typography.headlineSmall)
+        Text("API и источники", style = MaterialTheme.typography.headlineSmall)
         Text(message)
         val rows = list ?: return@Column
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -80,12 +63,8 @@ fun SourceSettings(store: SourceStore, refresh: () -> Unit) {
                     Button({ draft = SourceConfiguration(); message = "" }, enabled = !busy) { Text("Добавить API") }
                     TextButton(refresh, enabled = !busy) { Text("Обновить каталог") }
                 }
-                Row {
-                    TextButton({ choose(true) }, enabled = !busy) { Text("QR из изображения") }
-                    TextButton({ choose(false) }, enabled = !busy) { Text("Импорт JSON") }
-                }
                 rows.forEachIndexed { i, source ->
-                    Text("${i+1}. ${source.name}")
+                    Text("${i+1}. ${source.role.label} · ${source.name}")
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         TextButton({ draft = source; message = "" }, enabled = !busy) { Text("Изменить") }
                         TextButton({ runTask {
@@ -96,7 +75,23 @@ fun SourceSettings(store: SourceStore, refresh: () -> Unit) {
                     }
                 }
             } else {
-                Text("J1ROX Universal Media API v1")
+                val catalogs = rows.filter { it.role == ApiRole.CATALOG }
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    ApiRole.entries.forEach { role ->
+                        FilterChip(edit.role == role, {
+                            if (edit.role != role) draft = SourceConfiguration(id = edit.id,role = role)
+                        }, { Text(role.label) }, enabled = !busy && (rows.none { it.id == edit.id } || role == edit.role))
+                    }
+                }
+                if (edit.role != ApiRole.CATALOG) {
+                    Text(if (catalogs.isEmpty()) "Сначала добавьте каталог" else "Для каталога")
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        catalogs.forEach { catalog ->
+                            FilterChip(edit.catalogId == catalog.id, { draft = edit.copy(catalogId = catalog.id) },
+                                { Text(catalog.name) }, enabled = !busy)
+                        }
+                    }
+                }
                 OutlinedTextField(edit.name,{ draft = edit.copy(name = it) },enabled = !busy,label = { Text("Название") },singleLine = true)
                 OutlinedTextField(edit.base,{ draft = edit.copy(base = it.trim(),secret = "",login = "") },enabled = !busy,label = { Text("HTTPS Base URL") },singleLine = true)
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -114,15 +109,20 @@ fun SourceSettings(store: SourceStore, refresh: () -> Unit) {
                 Row {
                     listOf(false,true).forEach { save ->
                         Button({ runTask {
+                            if (edit.role != ApiRole.CATALOG && catalogs.none { it.id == edit.catalogId }) {
+                                message = "Выберите каталог"
+                                return@runTask
+                            }
                             try { edit.request("info") }
                             catch (e: IllegalArgumentException) { message = e.message ?: "Проверьте поля"; return@runTask }
                             val status = try { UniversalApi.verify(edit) }
                             catch (e: CancellationException) { throw e }
                             catch (e: IllegalStateException) { message = e.message ?: "Ошибка API"; return@runTask }
                             catch (_: Exception) { message = "Проверьте поля и формат каталога"; return@runTask }
-                            if (save) persist(if (rows.any { it.id == edit.id })
+                            if (save) {
+                                persist(if (rows.any { it.id == edit.id })
                                 rows.map { if (it.id == edit.id) edit else it } else rows + edit)
-                            message = if (save) "Сохранено • $status" else status
+                            } else message = status
                         } },enabled = !busy) { Text(if (save) "Сохранить" else "Проверить подключение") }
                     }
                     TextButton({ draft = null; message = "" },enabled = !busy) { Text("Отмена") }

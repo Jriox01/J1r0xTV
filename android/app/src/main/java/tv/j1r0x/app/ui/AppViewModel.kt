@@ -68,7 +68,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val library = container.library
     private val providerManager = container.providerManager
     private val startedPlaybackKeys = mutableSetOf<String>()
-    private var playbackFallbackInProgress = false
 
     val splash = MutableStateFlow(SplashState())
     val catalog = MutableStateFlow<UiState<List<MediaItem>>>(UiState.Loading)
@@ -183,18 +182,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ProviderStatus.SERVER_ERROR,
                 System.currentTimeMillis() - startedAt,
             )
-            val resolved = resolveBackup(
-                item = item,
-                request = PlaybackRequest(providerMediaId = item.id),
-                attemptedProviderIds = setOf(ATODO_PROVIDER_ID),
+            details.value = details.value.copy(
+                loading = false,
+                error = "Проверьте API воспроизведения для этого каталога.",
             )
-            if (!resolved) {
-                if (BuildConfig.DEBUG) Log.w("J1r0xProvider", "Atodo source/list failed", error)
-                details.value = details.value.copy(
-                    loading = false,
-                    error = "Рабочий источник не найден.",
-                )
-            }
         }
     }
 
@@ -203,7 +194,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val startedAt = System.currentTimeMillis()
         val available = details.value.sources
         val requested = available.firstOrNull { it.id == id }
-        val ordered = listOfNotNull(requested) + available.filterNot { it.id == id }
+        val ordered = listOfNotNull(requested)
         var lastError: Throwable? = null
         for (source in ordered) {
             details.value = details.value.copy(
@@ -249,17 +240,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
 
-        val resolved = resolveBackup(
-            item = item,
-            request = PlaybackRequest(providerMediaId = item.id, sourceId = id),
-            attemptedProviderIds = setOf(ATODO_PROVIDER_ID),
-        )
-        if (!resolved) {
-            details.value = details.value.copy(
-                loading = false,
-                error = "Рабочий источник не найден.",
-            )
-        }
+        details.value = details.value.copy(loading = false, error = "Рабочий источник не найден.")
         providerManager.registerStatus(
             ATODO_PROVIDER_ID,
             ProviderStatus.NO_STREAM,
@@ -319,15 +300,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val season = state.season?.text("season_number", "season", "number", "id").orEmpty()
         val episode = state.episode?.text("episode_number", "episode", "number", "id").orEmpty()
-        val request = PlaybackRequest(
-            providerMediaId = item.id,
-            sourceId = state.selectedSourceId.takeIf { it.isNotBlank() },
-            translationId = translationId.takeIf { it.isNotBlank() },
-            translationName = translationName.takeIf { it.isNotBlank() },
-            season = season.takeIf { it.isNotBlank() },
-            episode = episode.takeIf { it.isNotBlank() },
-        )
-
         val direct = streamUrls(value["streams"] ?: value)
         val result = runCatching {
             direct.firstOrNull() ?: run {
@@ -366,86 +338,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 System.currentTimeMillis() - startedAt,
             )
             if (BuildConfig.DEBUG) Log.w("J1r0xProvider", "Atodo stream resolution failed", error)
-            val resolved = resolveBackup(
-                item = item,
-                request = request,
-                attemptedProviderIds = setOf(ATODO_PROVIDER_ID),
-            )
-            if (!resolved) {
-                playbackStatus.value = null
-                details.value = details.value.copy(
-                    loading = false,
-                    error = "Рабочий источник не найден.",
-                )
-            }
-        }
-    }
-
-    private suspend fun resolveBackup(
-        item: MediaItem,
-        request: PlaybackRequest,
-        attemptedProviderIds: Set<String>,
-    ): Boolean {
-        if (item.id.startsWith("api:")) return false
-        playbackStatus.value = "Основной источник недоступен. Пробуем резервный…"
-        val result = providerManager.resolve(
-            identity = item.toMediaIdentity(),
-            request = request,
-            attemptedProviderIds = attemptedProviderIds,
-        )
-        val selection = result.toPlaybackSelection(item, request) ?: run {
             playbackStatus.value = null
-            return false
+            details.value = details.value.copy(loading = false, error = "Рабочий источник не найден.")
         }
-        playback.value = selection
-        details.value = details.value.copy(loading = false, error = null)
-        return true
     }
 
     fun handlePlaybackError(selection: PlaybackSelection, error: Throwable, positionMs: Long) {
-        if (selection.item.id.startsWith("api:") || selection.fallbackAttempted || playbackFallbackInProgress) {
-            playback.value = null
-            playbackStatus.value = null
-            details.value = details.value.copy(loading = false, error = "Рабочий источник не найден.")
-            return
-        }
-        playbackFallbackInProgress = true
-        playbackStatus.value = "Основной источник не запустился. Пробуем резервный…"
-        providerManager.registerStatus(selection.providerId, ProviderStatus.PLAYBACK_ERROR)
-        if (BuildConfig.DEBUG) {
-            Log.w(
-                "J1r0xProvider",
-                "provider=${selection.providerId} status=PLAYBACK_ERROR error=${error.javaClass.simpleName}",
-            )
-        }
-        viewModelScope.launch {
-            try {
-                val request = selection.toPlaybackRequest().copy(resumePositionMs = positionMs)
-                val result = providerManager.resolveAfterPlaybackError(
-                    identity = selection.item.toMediaIdentity(),
-                    request = request,
-                    failedProviderId = selection.providerId,
-                    attemptedProviderIds = selection.attemptedProviderIds,
-                )
-                val fallback = result.toPlaybackSelection(
-                    item = selection.item,
-                    request = request,
-                    fallbackAttempted = true,
-                )
-                if (fallback != null) {
-                    playback.value = fallback
-                } else {
-                    playback.value = null
-                    playbackStatus.value = null
-                    details.value = details.value.copy(
-                        loading = false,
-                        error = "Рабочий источник не найден.",
-                    )
-                }
-            } finally {
-                playbackFallbackInProgress = false
-            }
-        }
+        playback.value = null
+        playbackStatus.value = null
+        details.value = details.value.copy(loading = false, error = "Ошибка воспроизведения выбранного источника.")
     }
 
     fun recordPlaybackStarted(selection: PlaybackSelection) = viewModelScope.launch {
