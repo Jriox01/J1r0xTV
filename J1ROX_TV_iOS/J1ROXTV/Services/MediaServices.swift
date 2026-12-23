@@ -13,6 +13,10 @@ import AVFoundation
         activeProvider = resolver.providers.first ?? AtodoProvider()
     }
     func sources(for item: MediaItem) async throws -> (MediaItem, [SourceOption]) {
+        if let provider = EmbedProvider.current() {
+            activeProvider = provider
+            return try await provider.sources(for: item)
+        }
         for provider in resolver.providers where provider.availability == .available {
             do {
                 let result = try await withProviderTimeout(seconds: resolver.timeout) {
@@ -32,6 +36,9 @@ import AVFoundation
     func seasons(in translation: TranslationOption) -> [SeasonOption] { activeProvider.seasons(in: translation) }
     func episodes(in season: SeasonOption) -> [EpisodeOption] { activeProvider.episodes(in: season) }
     func resolve(_ request: PlaybackRequest) async throws -> PlaybackSelection {
+        if let provider = EmbedProvider.current() {
+            return PlaybackSelection(source: try await provider.playback(for: request))
+        }
         let result = try await resolver.resolve(request)
         return PlaybackSelection(source: result.source, switched: result.switched)
     }
@@ -41,12 +48,13 @@ import AVFoundation
         let checker = resolver.checker
         let source = try await withProviderTimeout(seconds: resolver.timeout) {
             let source = try await provider.playback(for: request)
-            try await checker.validate(source)
+            if !source.isEmbed { try await checker.validate(source) }
             return source
         }
         return PlaybackSelection(source: source)
     }
     func downloads(_ request: PlaybackRequest) async throws -> (PlaybackRequest, [DownloadVariant]) {
+        guard !(activeProvider is EmbedProvider) else { throw DownloadError.unavailable }
         // Resolve the selected provider/episode without downloading a fallback voice.
         let source = try await resolveSelected(request).source
         let variant = DownloadVariant(url: source.url, quality: source.quality ?? "Оригинал",

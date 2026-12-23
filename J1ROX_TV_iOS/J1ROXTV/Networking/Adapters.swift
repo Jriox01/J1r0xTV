@@ -4,6 +4,8 @@ enum ServiceKind: String, Codable, CaseIterable {
     case legacy = "Atodo / совместимый API"
     case kinopoisk = "Кинопоиск Unofficial"
     case tmdb = "TMDB"
+    case collaps = "Collaps"
+    case alloha = "Alloha"
 }
 
 extension APIRole {
@@ -12,7 +14,7 @@ extension APIRole {
         case .catalog: return [.legacy, .kinopoisk]
         case .metadata: return [.legacy, .kinopoisk, .tmdb]
         case .posters: return [.legacy, .tmdb]
-        case .playback: return [.legacy]
+        case .playback: return [.legacy, .collaps, .alloha]
         }
     }
 }
@@ -102,6 +104,12 @@ extension APIEndpoint {
 
     func check(_ role: APIRole) async throws {
         guard role.services.contains(service) else { throw APISettingsError.invalid }
+        if service.embedded {
+            guard let sample, (Int(sample) ?? 0) > 0 else { throw APISettingsError.invalid }
+            let item = MediaItem.parse(["kinopoisk_id": .string(sample)])
+            _ = try await EmbedProvider(service: service).fetch(item, endpoint: self)
+            return
+        }
         let path: String
         var query: [String:String] = [:]
         switch (role,service) {
@@ -126,10 +134,11 @@ extension APIEndpoint {
             guard obj["genres"]?.array != nil else { throw APIError.invalidJSON }
         case .tmdb:
             guard obj["images"]?.object != nil else { throw APIError.invalidJSON }
+        case .collaps, .alloha: throw APISettingsError.invalid
         case .legacy:
             if role == .metadata {
                 guard !(obj["data"]?.object ?? obj).text("title","name","id").isEmpty else { throw APIError.invalidJSON }
-            } else if value.array == nil && !["items","results","sources","data","movies","list"].contains(where: { obj[$0]?.array != nil }) {
+            } else if value.array == nil && !["items","results","sources","data","movies","list","balancers"].contains(where: { obj[$0]?.array != nil }) {
                 throw APIError.invalidJSON
             }
         }

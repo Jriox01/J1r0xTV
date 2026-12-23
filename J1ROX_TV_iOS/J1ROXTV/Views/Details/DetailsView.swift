@@ -90,6 +90,9 @@ struct DetailsView: View {
                 .filter { !$0.isEmpty }.joined(separator: "  •  "))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            if !model.item.productionInfo.isEmpty {
+                Text(model.item.productionInfo).font(.subheadline).foregroundStyle(.secondary)
+            }
             if !model.item.genres.isEmpty {
                 Text(model.item.genres.joined(separator: " • "))
                     .font(.subheadline)
@@ -110,7 +113,7 @@ struct DetailsView: View {
             }
             .buttonStyle(DetailsControlStyle(selected: true))
             DetailsFavoriteButton(library: app.library, item: model.item)
-            if model.item.mediaType != "tv" { DownloadButton(model: model) }
+            if model.item.mediaType != "tv" && EmbedProvider.current() == nil { DownloadButton(model: model) }
         }
     }
 
@@ -133,7 +136,7 @@ struct DetailsView: View {
                                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
                             .tint(model.selectedEpisode == episode.number ? .red : .primary)
-                            DownloadButton(model: model, episode: episode, compact: true)
+                            if EmbedProvider.current() == nil { DownloadButton(model: model, episode: episode, compact: true) }
                         }
                         .padding(.horizontal, 8)
                         .background(model.selectedEpisode == episode.number ? Color.red.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))

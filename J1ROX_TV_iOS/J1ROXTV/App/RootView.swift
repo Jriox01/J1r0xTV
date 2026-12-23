@@ -28,7 +28,11 @@ struct RootView:View{
             withAnimation(.easeInOut(duration: 0.6)) { splash = false }
         }
         .fullScreenCover(item: $app.playback) {
-            PlayerScreen(selection: $0).environmentObject(app)
+            if $0.source.isEmbed {
+                EmbedScreen(selection: $0, library: app.library)
+            } else {
+                PlayerScreen(selection: $0).environmentObject(app)
+            }
         }
     }
 }

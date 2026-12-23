@@ -47,3 +47,24 @@ struct PlaybackSelection: Identifiable, Sendable {
 }
 
 private extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }
+
+extension MediaItem {
+    var productionInfo: String {
+        let credits = raw["credits"]?.object
+        let staff = raw["staff"]?.array?.compactMap(\.object) ?? []
+        let countries = (raw["production_countries"] ?? raw["countries"])?.array?.compactMap {
+            $0.object?.text("name","country")
+        } ?? []
+        let directors = credits?["crew"]?.array?.compactMap(\.object).filter { $0.text("job") == "Director" }
+            ?? staff.filter { $0.text("professionKey") == "DIRECTOR" }
+        let actors = credits?["cast"]?.array?.compactMap(\.object) ?? staff.filter { $0.text("professionKey") == "ACTOR" }
+        func names(_ people: [[String:JSONValue]]) -> String {
+            people.prefix(5).map { $0.text("name","nameRu","nameEn") }.filter { !$0.isEmpty }.joined(separator: ", ")
+        }
+        var lines = [countries.joined(separator: ", ")]
+        if !duration.isEmpty { lines.append(duration + " мин") }
+        if !names(directors).isEmpty { lines.append("Режиссёр — " + names(directors)) }
+        if !names(actors).isEmpty { lines.append("В ролях — " + names(actors)) }
+        return lines.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+}

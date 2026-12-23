@@ -24,6 +24,7 @@ struct PlaybackSource: Identifiable, Sendable {
     var subtitles: [SubtitleTrack] = []
     var duration: Double? = nil
     var resumeState: PlaybackSnapshot? = nil
+    var isEmbed = false
     var translationName: String? { request.translationName }
     var season: String? { request.season }
     var episode: String? { request.episode }

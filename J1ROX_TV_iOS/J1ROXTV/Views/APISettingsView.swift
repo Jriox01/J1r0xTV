@@ -100,10 +100,19 @@ private struct APIEndpointSection: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             if !endpoint.address.isEmpty {
+                if endpoint.service.embedded {
+                    TextField("Кинопоиск ID фильма для проверки", text: Binding(get: { endpoint.sample ?? "" }, set: { endpoint.sample = $0 }))
+                        .keyboardType(.numberPad)
+                    Picker("Авторизация", selection: auth) {
+                        Text("Без авторизации").tag(0)
+                        Text("token в запросе").tag(1)
+                    }
+                } else {
                 Picker("Авторизация", selection: auth) {
                     Text("Без авторизации").tag(0)
                     Text("Bearer").tag(1)
                     Text("X-API-Key").tag(2)
+                }
                 }
                 if endpoint.anonymous != true {
                     SecureField("Токен или ключ, если нужен", text: $endpoint.token)
@@ -141,8 +150,9 @@ private struct APIEndpointSection: View {
                             if snapshot == endpoint { status = "Подключение установлено" }
                         } catch {
                             if snapshot == endpoint {
-                                status = (error as? APIError)?.localizedDescription
-                                    ?? (error as? APISettingsError)?.localizedDescription ?? "Сервер недоступен"
+                                if error is APIError || error is ProviderError || error is APISettingsError {
+                                    status = error.localizedDescription
+                                } else { status = "Сервер недоступен" }
                             }
                         }
                     }
@@ -159,6 +169,7 @@ private struct APIEndpointSection: View {
     }
 
     private var hint: String {
+        if endpoint.service.embedded { return "Корень API. Для проверки укажите ID доступного фильма. Качество выбирается в плеере поставщика." }
         if endpoint.service == .kinopoisk { return "Корень сервера без /api, авторизация X-API-Key" }
         if endpoint.service == .tmdb { return role == .posters ? "Адрес CDN с /t/p без размера" : "Адрес API с /3, авторизация Bearer" }
         switch role {

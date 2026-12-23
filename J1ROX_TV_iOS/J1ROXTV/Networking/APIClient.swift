@@ -41,6 +41,8 @@ actor APIClient: ProviderAPI {
         do {
             let (data, response) = try await APIRedirectPolicy.session.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+            if http.statusCode == 400, let obj = try? JSONDecoder().decode(JSONValue.self, from: data),
+               obj.object?.text("message").lowercased() == "invalid api token" { throw APIError.http(401) }
             guard (200..<300).contains(http.statusCode) else { throw APIError.http(http.statusCode) }
             guard !data.isEmpty else { throw APIError.emptyResponse }
             do { return try JSONDecoder().decode(JSONValue.self, from: data) }

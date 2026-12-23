@@ -267,6 +267,7 @@ struct ProviderTests {
     @MainActor
     static func main() async throws {
         try CinemarFixtureTests.run()
+        try testEmbedAdapters()
         try await runPlaybackTests()
         try await runSeriesTests()
         try runContinueWatchingTests()
@@ -632,5 +633,40 @@ struct ProviderTests {
         let reversedPriority = try await ProviderResolver(providers: [good, first], checker: valid).resolve(request)
         try require(priority.source.providerID == "first" && reversedPriority.source.providerID == "second", "Provider priority order")
         print("ALL PROVIDER TESTS PASSED (fixtures, download policy and persistence)")
+    }
+}
+
+private func testEmbedAdapters() throws {
+    let series = MediaItem.parse(["kinopoisk_id": .string("42"), "media_type": .string("tv")])
+    let link = JSONValue.string("https://play.invalid/episode")
+    for kind in [ServiceKind.collaps, .alloha] {
+        let adapter = EmbedProvider(service: kind)
+        var endpoint = APIEndpoint(address: "https://fixture.invalid", token: "fixture+secret", kind: kind)
+        let request = try adapter.lookup(series, endpoint: endpoint)
+        let parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+        let key = kind == .collaps ? "kinopoisk_id" : "kp"
+        try require(parts.queryItems?.contains(.init(name: key, value: "42")) == true, "Provider lookup ID")
+        try require(parts.queryItems?.contains(.init(name: "token", value: endpoint.token)) == true, "Provider token")
+        try require(request.value(forHTTPHeaderField: "Authorization") == nil, "No mixed headers")
+        endpoint.anonymous = true
+        let anonymous = try adapter.lookup(series, endpoint: endpoint)
+        try require(anonymous.url?.query?.contains("token") == false, "Optional token")
+        let response: JSONValue
+        if kind == .collaps {
+            let episode: JSONValue = .object(["episode":.number(3), "iframe_url":link])
+            let season: JSONValue = .object(["season":.number(2), "episodes":.array([episode])])
+            let row: JSONValue = .object(["kinopoisk_id":.string("42"), "seasons":.array([season])])
+            response = .object(["results":.array([row])])
+        } else {
+            let voice: JSONValue = .object(["name":.string("Dub"), "iframe":link])
+            let episode: JSONValue = .object(["translation":.object(["7":voice])])
+            let season: JSONValue = .object(["episodes":.object(["3":episode])])
+            response = .object(["data":.object(["id_kp":.string("42"),"seasons":.object(["2":season])])])
+        }
+        let choices = try adapter.choices(response, item: series, secret: "")
+        try require(choices.count == 1 && choices[0].season == 2 && choices[0].episode == 3, "Exact episode")
+        let wrong = MediaItem.parse(["kinopoisk_id":.string("43"), "media_type":.string("tv")])
+        try require((try? adapter.choices(response, item: wrong, secret: "")) == nil, "Reject wrong ID")
+        try require((try? adapter.choices(response, item: series, secret: "play.invalid")) == nil, "Reject credential echo")
     }
 }
