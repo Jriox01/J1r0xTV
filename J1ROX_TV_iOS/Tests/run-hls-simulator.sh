@@ -26,14 +26,16 @@ xcrun simctl boot "$DEVICE" || true
 xcrun simctl bootstatus "$DEVICE" -b
 open -a Simulator --args -CurrentDeviceUDID "$DEVICE"
 APP=build/DerivedData-debug/Build/Products/Debug-iphonesimulator/J1ROXTV.app
+BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+test -n "$BUNDLE_ID"
 # Local test networking exception applies only to the built simulator app, never source/Release.
 /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' "$APP/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' "$APP/Info.plist" 2>/dev/null || \
   /usr/libexec/PlistBuddy -c 'Set :NSAppTransportSecurity:NSAllowsLocalNetworking true' "$APP/Info.plist"
 xcrun simctl install "$DEVICE" "$APP"
-xcrun simctl launch --console "$DEVICE" com.jirox.jiroxtv --hls-smoke-test >build/logs/hls-app.log 2>&1 &
+xcrun simctl launch --console "$DEVICE" "$BUNDLE_ID" --hls-smoke-test >build/logs/hls-app.log 2>&1 &
 LAUNCH_PID=$!
-CONTAINER=$(xcrun simctl get_app_container "$DEVICE" com.jirox.jiroxtv data)
+CONTAINER=$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE_ID" data)
 for i in {1..150}; do
   if test -f "$CONTAINER/Documents/hls-smoke-results.json"; then break; fi
   kill -0 "$LAUNCH_PID" 2>/dev/null || break
@@ -41,7 +43,7 @@ for i in {1..150}; do
 done
 xcrun simctl spawn "$DEVICE" log show --last 8m --style compact --predicate 'process == "mediaserverd" OR process == "J1ROXTV"' >build/logs/hls-system.log 2>&1 || true
 xcrun simctl io "$DEVICE" screenshot build/logs/hls-smoke.png
-xcrun simctl terminate "$DEVICE" com.jirox.jiroxtv || true
+xcrun simctl terminate "$DEVICE" "$BUNDLE_ID" || true
 wait "$LAUNCH_PID" || true
 test ! -f "$CONTAINER/Documents/hls-smoke-progress.json" || cp "$CONTAINER/Documents/hls-smoke-progress.json" build/logs/
 find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'J1ROXTV*.ips' -exec cp {} build/logs/ \; || true

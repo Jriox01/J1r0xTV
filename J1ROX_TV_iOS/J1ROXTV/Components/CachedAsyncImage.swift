@@ -9,7 +9,7 @@ final class ImageCache { static let shared = NSCache<NSURL, UIImage>() }
         task?.cancel(); image = nil
         guard let source = url, let request = APIConfig.imageRequest(source), let url = request.url else { return }
         if let cached=ImageCache.shared.object(forKey:url as NSURL) { image=cached; return }
-        task=Task { do { let (data,response)=try await APIRedirectPolicy.session.data(for: request); guard !Task.isCancelled, (response as? HTTPURLResponse)?.statusCode == 200, let result=UIImage(data:data) else{return}; ImageCache.shared.setObject(result,forKey:url as NSURL); image=result } catch {} }
+        task=Task { [weak self] in do { let (data,response)=try await APIRedirectPolicy.session.data(for: request); guard !Task.isCancelled, (response as? HTTPURLResponse)?.statusCode == 200, let result=UIImage(data:data) else{return}; ImageCache.shared.setObject(result,forKey:url as NSURL); self?.image=result } catch {} }
     }
     deinit { task?.cancel() }
 }

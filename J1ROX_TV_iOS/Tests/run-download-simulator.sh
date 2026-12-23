@@ -9,6 +9,8 @@ if ! test -d "$APP"; then
     -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath build/DerivedData-debug CODE_SIGNING_ALLOWED=NO build >build/logs/download-build.log 2>&1
 fi
+BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+test -n "$BUNDLE_ID"
 swiftc -parse-as-library Tests/CreateDownloadFixture.swift -o build/create-download-fixture
 FIXTURE="build/download-fixtures/$(uuidgen).mp4"
 build/create-download-fixture "$FIXTURE"
@@ -47,11 +49,11 @@ xcrun simctl bootstatus "$DEVICE" -b
 /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' "$APP/Info.plist" 2>/dev/null || \
   /usr/libexec/PlistBuddy -c 'Set :NSAppTransportSecurity:NSAllowsLocalNetworking true' "$APP/Info.plist"
 xcrun simctl install "$DEVICE" "$APP"
-CONTAINER=$(xcrun simctl get_app_container "$DEVICE" com.jirox.jiroxtv data)
+CONTAINER=$(xcrun simctl get_app_container "$DEVICE" "$BUNDLE_ID" data)
 run_phase() {
   local phase="$1"
   shift
-  xcrun simctl launch "$DEVICE" com.jirox.jiroxtv --download-smoke-test "$@"
+  xcrun simctl launch "$DEVICE" "$BUNDLE_ID" --download-smoke-test "$@"
   for i in {1..180}; do
     if test -f "$CONTAINER/Documents/download-$phase.json"; then break; fi
     sleep 2
@@ -63,7 +65,7 @@ result = json.load(open(f'build/logs/download-{sys.argv[1]}.json'))
 print(result)
 assert result['status'] == 'PASS', result
 PY
-  xcrun simctl terminate "$DEVICE" com.jirox.jiroxtv
+  xcrun simctl terminate "$DEVICE" "$BUNDLE_ID"
 }
 run_phase prepare
 run_phase restore --restore

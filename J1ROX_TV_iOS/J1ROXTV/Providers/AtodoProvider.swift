@@ -28,6 +28,12 @@ struct SearchService {
     }
 }
 struct DetailsService {
+    func details(for item: MediaItem) async throws -> MediaItem {
+        if client is APIClient, let endpoint = try? APIConfig.endpoint(.metadata), endpoint.service == .tmdb {
+            return try await TMDBAPI(endpoint: endpoint).details(item)
+        }
+        return try await details(type: item.mediaType, id: item.id)
+    }
     var client: any ProviderAPI = APIClient.shared
     func details(type: String, id: String) async throws -> MediaItem {
         var root = try await client.get(path: "api/details/\(type)/\(id)")
@@ -107,7 +113,7 @@ final class AtodoProvider: VideoProvider, @unchecked Sendable {
     }
 
     private func enriched(_ item: MediaItem) async throws -> MediaItem {
-        do { return try await details.details(type: item.mediaType, id: item.id) }
+        do { return try await details.details(for: item) }
         catch APISettingsError.missing(.metadata) { return item }
     }
 

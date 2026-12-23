@@ -13,6 +13,7 @@ swiftc "${flags[@]}" -target "$(uname -m)-apple-macos13.0" -swift-version 5 -par
   J1ROXTV/Persistence/DownloadStore.swift \
   J1ROXTV/Persistence/PersistenceController.swift \
   J1ROXTV/Services/SourceAPIClient.swift \
+  J1ROXTV/Networking/Adapters.swift \
   J1ROXTV/Networking/APIConfig.swift \
   J1ROXTV/Networking/APIClient.swift \
   J1ROXTV/Providers/*.swift \

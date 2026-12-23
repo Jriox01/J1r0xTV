@@ -62,9 +62,30 @@ struct APISettingsView: View {
 private struct APIEndpointSection: View {
     let role: APIRole
     @Binding var endpoint: APIEndpoint
+    @State private var checking = false
+    @State private var status: String?
+
+    private var auth: Binding<Int> {
+        Binding(get: { endpoint.anonymous == true ? 0 : (endpoint.apiKey ? 2 : 1) },
+                set: { value in
+                    endpoint.token = ""
+                    endpoint.apiKey = value == 2
+                    endpoint.anonymous = value == 0
+                })
+    }
 
     var body: some View {
         Section {
+            Picker("Поставщик", selection: Binding(
+                get: { endpoint.service },
+                set: { service in
+                    guard service != endpoint.service else { return }
+                    endpoint = APIEndpoint(apiKey: service == .kinopoisk, kind: service,
+                                           anonymous: role == .posters)
+                }
+            )) {
+                ForEach(role.services, id: \.self) { Text($0.rawValue).tag($0) }
+            }
             TextField("https://…", text: Binding(
                 get: { endpoint.address },
                 set: { value in
@@ -79,13 +100,54 @@ private struct APIEndpointSection: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             if !endpoint.address.isEmpty {
-                Picker("Авторизация", selection: $endpoint.apiKey) {
-                    Text("Bearer").tag(false)
-                    Text("X-API-Key").tag(true)
+                Picker("Авторизация", selection: auth) {
+                    Text("Без авторизации").tag(0)
+                    Text("Bearer").tag(1)
+                    Text("X-API-Key").tag(2)
                 }
-                SecureField("Токен или ключ, если нужен", text: $endpoint.token)
+                if endpoint.anonymous != true {
+                    SecureField("Токен или ключ, если нужен", text: $endpoint.token)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                }
+                if role == .catalog && endpoint.service == .kinopoisk {
+                    Picker("Сортировка", selection: Binding(get: { endpoint.newest ?? false }, set: { endpoint.newest = $0 })) {
+                        Text("По числу голосов").tag(false)
+                        Text("Новинки по году").tag(true)
+                    }
+                    Stepper("Страница: \(endpoint.catalogPage ?? 1)", value: Binding(
+                        get: { endpoint.catalogPage ?? 1 }, set: { endpoint.catalogPage = $0 }
+                    ), in: 1...400)
+                    TextField("ID жанра (необязательно)", text: Binding(get: { endpoint.genre ?? "" }, set: { endpoint.genre = $0 }))
+                        .keyboardType(.numberPad)
+                }
+                if role == .posters {
+                    if endpoint.service == .tmdb {
+                        Picker("Размер", selection: Binding(get: { endpoint.size ?? "w500" }, set: { endpoint.size = $0 })) {
+                            ForEach(["w342","w500","w780","original"], id: \.self) { Text($0).tag($0) }
+                        }
+                    }
+                    TextField("Путь к картинке для проверки", text: Binding(get: { endpoint.sample ?? "" }, set: { endpoint.sample = $0 }))
+                        .textInputAutocapitalization(.never)
+                }
+                Button("Проверить подключение") {
+                    let snapshot = endpoint
+                    checking = true
+                    status = nil
+                    Task {
+                        defer { checking = false }
+                        do {
+                            try await snapshot.check(role)
+                            if snapshot == endpoint { status = "Подключение установлено" }
+                        } catch {
+                            if snapshot == endpoint {
+                                status = (error as? APIError)?.localizedDescription
+                                    ?? (error as? APISettingsError)?.localizedDescription ?? "Сервер недоступен"
+                            }
+                        }
+                    }
+                }.disabled(checking).buttonStyle(.borderless)
+                if let status { Text(status).font(.caption) }
                 Toggle("Включено", isOn: $endpoint.enabled)
                 Button("Удалить", role: .destructive) { endpoint = APIEndpoint() }
             }
@@ -93,10 +155,12 @@ private struct APIEndpointSection: View {
             Text(role.title)
         } footer: {
             Text(hint)
-        }
+        }.onChange(of: endpoint) { _ in status = nil }
     }
 
     private var hint: String {
+        if endpoint.service == .kinopoisk { return "Корень сервера без /api, авторизация X-API-Key" }
+        if endpoint.service == .tmdb { return role == .posters ? "Адрес CDN с /t/p без размера" : "Адрес API с /3, авторизация Bearer" }
         switch role {
         case .catalog: return "Базовый URL для api/list и api/search"
         case .playback: return "Базовый URL для api/source/list и api/source/{id}"

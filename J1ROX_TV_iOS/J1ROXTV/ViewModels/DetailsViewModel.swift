@@ -14,7 +14,7 @@ import Combine
     func cancel() { generation = UUID() }
     private let details=DetailsService(); private let streaming:StreamingService
     init(item:MediaItem,streaming:StreamingService){self.item=item;self.streaming=streaming}
-    func load() async { guard (try? APIConfig.endpoint(.metadata)) != nil else { return }; loading=true;error=nil;do{item=try await details.details(type:item.mediaType,id:item.id)}catch{self.error="Не удалось получить данные фильма"};loading=false }
+    func load() async { guard (try? APIConfig.endpoint(.metadata)) != nil else { return }; loading=true;error=nil;do{item=try await details.details(for: item)}catch{self.error="Не удалось получить данные фильма"};loading=false }
     func prepare() async {
         guard !loading else { return }
         loading = true; error = nil

@@ -281,6 +281,17 @@ struct ProviderTests {
         try require(apiRequest.url?.path == "/base/api/list", "Base path retained")
         try require(apiRequest.value(forHTTPHeaderField: "Authorization") == "Bearer fixture", "Bearer auth")
         try require((try? APIEndpoint(address: "http://fixture.invalid").base()) == nil, "Reject HTTP")
+        let kp = APIEndpoint(address: "https://fixture.invalid", token: "fixture", apiKey: true, kind: .kinopoisk)
+        let search = try KinopoiskAPI(endpoint: kp).list(type: nil, keyword: "Фильм", page: 2)
+        try require(search.url?.path == "/api/v2.2/films", "Independent catalog route")
+        try require(search.value(forHTTPHeaderField: "X-API-Key") == "fixture" &&
+                    search.value(forHTTPHeaderField: "Authorization") == nil, "Isolated Kinopoisk credentials")
+        let normalized = try KinopoiskAPI.normalize(["kinopoiskId":.number(42), "nameRu":.string("Название"),
+                                                    "type":.string("TV_SERIES"), "imdbId":.string("tt1234567")])
+        try require(MediaItem.parse(normalized).mediaType == "tv" && normalized.text("imdb_id") == "tt1234567", "Series IDs")
+        let cdn = APIEndpoint(address: "https://fixture.invalid/t/p", kind: .tmdb, size: "w780")
+        try require(cdn.imageRequest(URL(string: "/poster.jpg")!)?.url?.path == "/t/p/w780/poster.jpg", "TMDB size")
+        try require(cdn.imageRequest(URL(string: "https://other.invalid/poster.jpg")!) == nil, "Reject foreign CDN")
         let defaults = ProviderResolver().providers
         try require(defaults.map(\.id) == ["atodo"],
                     "Only the existing manual API adapter is registered")

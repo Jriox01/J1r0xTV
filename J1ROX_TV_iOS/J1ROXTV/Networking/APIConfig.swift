@@ -37,6 +37,13 @@ struct APIEndpoint: Codable, Equatable {
     var token = ""
     var apiKey = false
     var enabled = true
+    var kind: ServiceKind?
+    var newest: Bool?
+    var genre: String?
+    var catalogPage: Int?
+    var size: String?
+    var sample: String?
+    var anonymous: Bool?
 
     func base() throws -> URL {
         guard let parts = URLComponents(string: address), parts.scheme?.lowercased() == "https",
@@ -55,7 +62,7 @@ struct APIEndpoint: Codable, Equatable {
         parts.queryItems = query.isEmpty ? nil : query.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let url = parts.url, url.host == root.host, url.port == root.port else { throw APISettingsError.invalid }
         var request = URLRequest(url: url, timeoutInterval: 30)
-        if !token.isEmpty {
+        if anonymous != true && !token.isEmpty {
             request.setValue(apiKey ? token : "Bearer \(token)", forHTTPHeaderField: apiKey ? "X-API-Key" : "Authorization")
         }
         return request
@@ -110,7 +117,13 @@ enum APIConfig {
     }
 
     static func imageRequest(_ url: URL) -> URLRequest? {
-        guard let endpoint = try? APIConfig.endpoint(.posters), let root = try? endpoint.base(),
+        try? endpoint(.posters).imageRequest(url)
+    }
+}
+
+extension APIEndpoint {
+    func imageRequest(_ url: URL) -> URLRequest? {
+        guard let root = try? base(),
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return nil }
         var path = url.path
         if url.host != nil || url.scheme != nil {
@@ -121,7 +134,16 @@ enum APIConfig {
                 path = String(path.dropFirst(prefix.count + 1))
             }
         }
-        return try? endpoint.request(path: path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+        path = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if service == .tmdb {
+            var parts = path.split(separator: "/")
+            if parts.count == 2, parts[0] == "original" || parts[0].hasPrefix("w") || parts[0].hasPrefix("h") {
+                parts.removeFirst()
+            }
+            guard parts.count == 1, parts[0].contains("."), parts[0] != ".." else { return nil }
+            path = (size ?? "w500") + "/" + String(parts[0])
+        }
+        return try? request(path: path)
     }
 }
 
