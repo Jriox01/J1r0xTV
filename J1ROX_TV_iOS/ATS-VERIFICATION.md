@@ -72,7 +72,7 @@ absent from Release and may include expiring signatures in Debug.
 The HLS simulator script now tolerates the existing ATS dictionary and adds its local
 network permission only to the built simulator app. Source production Info.plist does
 not permit local networking. Downloads use the same app ATS policy; their implementation
-is unchanged. SharePlay, selectors, progress, countdown and swipe code are unchanged.
+is unchanged. Selectors, progress, countdown and swipe code are unchanged.
 
 ## Validation
 

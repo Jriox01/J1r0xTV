@@ -6,7 +6,7 @@ import tv.j1r0x.app.data.provider.ProviderResult
 import tv.j1r0x.app.data.provider.VideoProvider
 
 class RezkaProvider(
-    private val config: RezkaConfig = RezkaConfig.fromBuildConfig(),
+    private val config: RezkaConfig = RezkaConfig("", null, false),
     private val repository: RezkaRepository = RezkaRepository(config),
 ) : VideoProvider {
     override val id: String = RezkaMapper.PROVIDER_ID

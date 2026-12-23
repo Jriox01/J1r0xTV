@@ -7,8 +7,6 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
-import retrofit2.Retrofit
-import retrofit2.converter.scalars.ScalarsConverterFactory
 import java.io.EOFException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -45,11 +43,9 @@ private fun HttpUrl.withoutSensitiveQuery(): String =
     newBuilder().query(null).build().toString()
 
 object ApiClient {
-    const val BASE_URL = "https://api.atodo.fun/"
 
     val okHttp: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            // api.atodo.fun intermittently resets HTTP/2 streams. This client is API-only;
             // Media3 creates and owns its separate playback networking stack.
             .protocols(listOf(Protocol.HTTP_1_1))
             .retryOnConnectionFailure(true)
@@ -66,8 +62,6 @@ object ApiClient {
                     // A fresh, uncompressed HTTP/1.1 response is reliable and affects API calls only.
                     .header("Accept-Encoding", "identity")
                     .header("Connection", "close")
-                    .header("Origin", "https://atodo.fun")
-                    .header("Referer", "https://atodo.fun/fun.html")
                     .header(
                         "User-Agent",
                         "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 " +
@@ -122,12 +116,4 @@ object ApiClient {
             .build()
     }
 
-    val service: ApiService by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_URL)
-            .client(okHttp)
-            .addConverterFactory(ScalarsConverterFactory.create())
-            .build()
-            .create(ApiService::class.java)
-    }
 }

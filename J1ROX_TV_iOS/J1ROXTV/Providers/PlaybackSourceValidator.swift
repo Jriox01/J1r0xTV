@@ -20,7 +20,7 @@ struct PlaybackSourceValidator: PlaybackSourceChecking {
     func inspect(_ source: PlaybackSource) async throws -> PlaybackValidation {
         #if DEBUG
         // Preflight may encounter ATS before a PlayerSession can be created.
-        print("[Player] Stream probe URL: \(source.url.absoluteString)")
+        print("[Player] Stream probe URL: \(PlaybackDiagnostics.url(source.url))")
         #endif
         guard ["https", "http"].contains(source.url.scheme?.lowercased() ?? ""),
               source.url.host?.isEmpty == false, source.url.user == nil, source.url.password == nil else {
@@ -113,7 +113,7 @@ private final class ProbeRedirectDelegate: NSObject, URLSessionTaskDelegate, @un
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
         #if DEBUG
-        print("[Player] Stream redirect: \(response.statusCode) \(response.url?.absoluteString ?? "unknown") -> \(request.url?.absoluteString ?? "unknown")")
+        print("[Player] Stream redirect: \(response.statusCode) \(PlaybackDiagnostics.url(response.url)) -> \(PlaybackDiagnostics.url(request.url))")
         #endif
         lock.lock()
         chain.append("HTTP \(response.statusCode) \(PlaybackDiagnostics.url(response.url)) ? \(PlaybackDiagnostics.url(request.url))")

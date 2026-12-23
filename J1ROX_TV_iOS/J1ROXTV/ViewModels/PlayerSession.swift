@@ -18,12 +18,6 @@ import UIKit
     @Published private(set) var lastError: String?
     @Published private(set) var events: [String] = []
     var onEnded: (() -> Void)?
-    // Optional integration hooks; ordinary playback and standalone tests need no SharePlay dependency.
-    var onWillChangeItem: (() -> Void)?
-    var onItemCreated: ((AVPlayerItem, PlaybackRequest) -> Void)?
-    var onReady: (() -> Void)?
-    var isReadyForCoordination: Bool { active && !restoring && !failed && status == "readyToPlay" }
-    var hasEnded: Bool { ended }
     private var ended = false
     var onProgress: ((Double, Double) -> Void)?
     var onFailure: ((PlaybackSnapshot, PlaybackError) -> Void)?
@@ -67,14 +61,13 @@ import UIKit
         }
         // Offline assets use the system local URL, without network headers/resolution.
         #if DEBUG
-        print("[Player] Final stream URL: \(source.url.absoluteString)")
+        print("[Player] Final stream URL: \(PlaybackDiagnostics.url(source.url))")
         #endif
         let asset = source.url.isFileURL ? AVURLAsset(url: source.url) : AVURLAsset(url: source.url, options: options)
         #if DEBUG
         if source.url.isFileURL { print("PLAYBACK LOCAL URL: \(source.url.absoluteString)") }
         #endif
         let item = AVPlayerItem(asset: asset)
-        onItemCreated?(item, source.request)
         status = "loading"
         observations.append(item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor [weak self] in
@@ -158,7 +151,6 @@ import UIKit
             self.wantsPlayback = state.isPlaying
             if state.isPlaying { self.player.play() }
             self.sample()
-            self.onReady?()
         }
     }
 
@@ -221,7 +213,7 @@ import UIKit
         guard let event = item.errorLog()?.events.last else { return }
         #if DEBUG
         // AVKit can fail on a child playlist, segment or key rather than the initial URL.
-        if let uri = event.uri { print("[Player] Failed resource URL: \(uri)") }
+        if let uri = event.uri { print("[Player] Failed resource URL: \(PlaybackDiagnostics.url(URL(string: uri)))") }
         #endif
         let detail = "errorLog domain=\(event.errorDomain) code=\(event.errorStatusCode) failedURL=\(PlaybackDiagnostics.url(event.uri.flatMap(URL.init(string:))))"
         lastError = detail
@@ -241,7 +233,6 @@ import UIKit
         let detail = PlaybackDiagnostics.error(error)
         lastError = [lastError, detail].compactMap { $0 }.joined(separator: "\n")
         log(detail)
-        onWillChangeItem?()
         player.pause()
         onProgress?(saved.position, duration)
         onFailure?(saved, error)
@@ -254,7 +245,6 @@ import UIKit
         #endif
     }
     func replace(with source: PlaybackSource) {
-        onWillChangeItem?()
         stop()
         self.source = source
         currentTime = 0; duration = 0; bitrate = 0; buffer = "unknown"; resolution = "unknown"

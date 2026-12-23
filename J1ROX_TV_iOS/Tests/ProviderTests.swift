@@ -270,12 +270,20 @@ struct ProviderTests {
         try await runPlaybackTests()
         try await runSeriesTests()
         try runContinueWatchingTests()
-        try await runWatchTogetherTests()
         try await runDownloadTests()
-        try require(APIConfig.baseURL.absoluteString == "https://api.atodo.fun/", "ATODO API base")
+        try require(APIEndpoint().address.isEmpty && APIEndpoint().token.isEmpty, "No default credentials")
+        try require(try APIRole.route("api/list") == .catalog, "Catalog routing")
+        try require(try APIRole.route("api/search") == .catalog, "Search routing")
+        try require(try APIRole.route("api/details/movie/42") == .metadata, "Details routing")
+        try require(try APIRole.route("api/source/list") == .playback, "Playback routing")
+        let endpoint = APIEndpoint(address: "https://fixture.invalid/base", token: "fixture")
+        let apiRequest = try endpoint.request(path: "api/list")
+        try require(apiRequest.url?.path == "/base/api/list", "Base path retained")
+        try require(apiRequest.value(forHTTPHeaderField: "Authorization") == "Bearer fixture", "Bearer auth")
+        try require((try? APIEndpoint(address: "http://fixture.invalid").base()) == nil, "Reject HTTP")
         let defaults = ProviderResolver().providers
-        try require(defaults.map(\.id) == ["atodo"] && defaults.first?.availability == .available,
-                    "ATODO is the default; Cinemap is not required")
+        try require(defaults.map(\.id) == ["atodo"],
+                    "Only the existing manual API adapter is registered")
 
         let media = MediaItem.parse([
             "id": .string("42"),

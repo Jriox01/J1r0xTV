@@ -8,7 +8,7 @@
 | Workspace | Отсутствует; используется `-project` |
 | Shared scheme | `J1ROXTV` |
 | Target / product | `J1ROXTV` / `J1ROXTV.app` |
-| Bundle ID | `com.jirox.jiroxtv` |
+| Bundle ID | `com.jirox.jiroxtv.VYN4RAL97D` |
 | Deployment target | iOS 16.0 (Debug и Release) |
 | Swift language mode | 5.0 |
 | CI machine / Xcode | `mac_mini_m2` / `latest` |

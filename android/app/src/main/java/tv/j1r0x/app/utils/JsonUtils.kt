@@ -9,7 +9,7 @@ val appJson = Json { ignoreUnknownKeys = true; isLenient = true }
 fun JsonObject.text(vararg keys: String): String = keys.firstNotNullOfOrNull { key ->
     (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
 }.orEmpty()
-fun imageUrl(value: String): String = when { value.startsWith("//") -> "https:$value"; value.startsWith("/") -> "https://image.tmdb.org/t/p/w500$value"; else -> value }
+fun imageUrl(value: String): String = value.takeIf { it.startsWith("https://") }.orEmpty()
 fun parseMedia(o: JsonObject, fallback: String = "movie"): MediaItem {
     val type = o.text("media_type", "type_movie").takeIf { it in listOf("movie", "tv") } ?: fallback
     val date = o.text("release_date", "first_air_date", "year", "premiere")

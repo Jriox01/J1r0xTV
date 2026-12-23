@@ -60,7 +60,7 @@ workflows:
           APP_PATH="build/DerivedData-debug/Build/Products/Debug-iphonesimulator/J1ROXTV.app"
           test -s "$APP_PATH/J1ROXTV"
           test -s "$APP_PATH/Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")" = "com.jirox.jiroxtv"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")" = "com.jirox.jiroxtv.VYN4RAL97D"
           # A real simulator .app archive, not an installable iPhone IPA.
           # Package before smoke tests add a local-networking exception to their copy.
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" build/artifacts/J1ROXTV-Debug-iphonesimulator.zip
@@ -131,7 +131,7 @@ workflows:
           test -s "$APP_PATH/J1ROXTV"
           test -x "$APP_PATH/J1ROXTV"
           test -s "$APP_PATH/Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")" = "com.jirox.jiroxtv"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")" = "com.jirox.jiroxtv.VYN4RAL97D"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Info.plist")" = "J1ROXTV"
           # Recreate only the packaging output to avoid stale archive entries.
           rm -rf build/ipa/Payload
@@ -154,7 +154,7 @@ workflows:
               for name in ("Payload/J1ROXTV.app/J1ROXTV", "Payload/J1ROXTV.app/Info.plist"):
                   assert archive.getinfo(name).file_size > 0, f"Missing or empty IPA entry: {name}"
               info = plistlib.loads(archive.read("Payload/J1ROXTV.app/Info.plist"))
-              assert info["CFBundleIdentifier"] == "com.jirox.jiroxtv", "Unexpected Bundle ID"
+              assert info["CFBundleIdentifier"] == "com.jirox.jiroxtv.VYN4RAL97D", "Unexpected Bundle ID"
               assert info["CFBundleExecutable"] == "J1ROXTV", "Unexpected executable"
           print(f"Verified unsigned IPA: {ipa.resolve()} ({ipa.stat().st_size} bytes)")
           PY
@@ -171,7 +171,7 @@ workflows:
         - appstore_credentials
       xcode: latest
       vars:
-        BUNDLE_ID: "com.jirox.jiroxtv"
+        BUNDLE_ID: "com.jirox.jiroxtv.VYN4RAL97D"
         XCODE_PROJECT: "J1ROXTV.xcodeproj"
         XCODE_SCHEME: "J1ROXTV"
         MARKETING_VERSION: "1.0.0"
@@ -242,8 +242,7 @@ workflows:
           xcodebuild -exportArchive \
             -archivePath build/J1ROXTV.xcarchive \
             -exportPath build/ipa \
-            -exportOptionsPlist ExportOptions.plist \
-            -allowProvisioningUpdates \
+            -exportOptionsPlist "$HOME/export_options.plist" \
             2>&1 | tee build/logs/export.log
           test -n "$(find build/ipa -maxdepth 1 -name '*.ipa' -print -quit)"
     artifacts:

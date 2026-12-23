@@ -58,7 +58,7 @@ final class PersistenceController {
         activeSources[id] = selection.source.id
     }
 
-    /// Item replacement / SharePlay state is not an explicit request to replay a completed title.
+    /// Item replacement is not an explicit request to replay a completed title.
     func continuePlayback(_ selection: PlaybackSelection) {
         let id = key(selection)
         guard !completed.contains(id) else { return }

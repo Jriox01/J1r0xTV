@@ -1,65 +1,108 @@
 package tv.j1r0x.app.data.repository
 
-import android.util.Log
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
-import tv.j1r0x.app.data.api.ApiClient
-import tv.j1r0x.app.data.api.ApiHttpException
+import tv.j1r0x.app.data.api.*
 import tv.j1r0x.app.domain.model.MediaItem
 import tv.j1r0x.app.domain.model.SourceOption
 import tv.j1r0x.app.utils.*
 
-class MediaRepository {
-    private val api = ApiClient.service
-    private val detailsCache = mutableMapOf<Pair<String,String>, MediaItem>()
-    private suspend fun request(path: String, params: Map<String,String> = emptyMap()): JsonElement {
-        val url = ApiClient.BASE_URL + path.trimStart('/') + if (params.isEmpty()) "" else "?${query(params)}"
-        if (tv.j1r0x.app.BuildConfig.DEBUG) Log.d("J1r0xApi", "GET $path")
-        for (attempt in 1..2) {
-            val response = api.get(url)
-            if (response.isSuccessful) {
-                val body = response.body().orEmpty()
-                if (body.isBlank()) throw IllegalStateException("Сервер вернул пустой ответ")
-                return try { appJson.parseToJsonElement(body) } catch (_: Exception) {
-                    throw IllegalStateException("Сервер вернул повреждённый JSON")
-                }
+fun interface SourceReader {
+    suspend fun read(): List<SourceConfiguration>
+}
+
+class MediaRepository(private val store: SourceReader, private val api: MediaApi = UniversalApi) {
+    private suspend fun combined(type: String, page: Int, query: String?) = coroutineScope {
+        val active = store.read().filter { it.enabled }
+        val sources = active.filter { it.role == ApiRole.CATALOG }
+        check(sources.isNotEmpty()) { "Откройте Настройки → API и источники и подключите медиатеку" }
+        val results = sources.map { source ->
+            async {
+                try { Result.success(enrich(api.page(source,type,page,query),source,active)) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { Result.failure(e) }
             }
-            val status = response.code()
-            response.errorBody()?.close()
-            val retryable = status in setOf(500, 502, 503, 504)
-            if (retryable && attempt == 1) {
-                if (tv.j1r0x.app.BuildConfig.DEBUG) {
-                    Log.w("J1r0xApi", "endpoint=$path http=$status retryAttempt=2")
-                }
-                delay(500)
-                continue
-            }
-            throw ApiHttpException(status, path)
+        }.awaitAll()
+        val pages = results.mapNotNull { it.getOrNull() }
+        if (pages.isEmpty()) {
+            results.firstNotNullOfOrNull { it.exceptionOrNull() as? AccessDenied }?.let { throw it }
         }
-        error("Unreachable API retry state")
+        check(pages.isNotEmpty()) { "Проверьте подключение в настройках источников" }
+        pages.flatten().distinctBy { it.id to it.type }
     }
-    suspend fun catalog(type: String, page: Int = 1) = unwrapItems(request("api/list", mapOf("type_movie" to type, "page" to "$page"))).map { parseMedia(it,type) }
-    suspend fun search(value: String, page: Int = 1) = unwrapItems(request("api/search", mapOf("query" to value, "page" to "$page"))).map { parseMedia(it) }
-    suspend fun details(type: String, id: String): MediaItem = detailsCache[type to id] ?: run {
-        var root = request("api/details/$type/$id")
-        val rootObject = root as? JsonObject
-        if (rootObject != null) for (key in listOf("data","result","item","movie")) { val n=rootObject[key]; if(n is JsonObject){root=n;break} }
-        val value=parseMedia(root as? JsonObject ?: error("Неизвестный формат карточки"),type); detailsCache[type to id]=value; value
+
+    suspend fun catalog(type: String, page: Int = 1) = combined(type,page,null)
+    suspend fun search(value: String, page: Int = 1) = combined("",page,value)
+
+    private suspend fun owner(key: String) = store.read().firstOrNull {
+        it.role == ApiRole.CATALOG && it.enabled && key.startsWith("api:${it.id}:")
+    } ?: error("Источник недоступен. Проверьте настройки медиатеки")
+
+    private suspend fun enrich(
+        items: List<MediaItem>, catalog: SourceConfiguration, active: List<SourceConfiguration>
+    ): List<MediaItem> {
+        var result = items
+        for (service in active.filter { it.catalogId == catalog.id &&
+            it.role in setOf(ApiRole.IMAGES, ApiRole.METADATA) }) {
+            val fields = mutableMapOf<Pair<String,String>,JsonObject>()
+            for ((type,group) in items.groupBy { it.type }) {
+                for (batch in group.chunked(40)) {
+                    val ids = batch.joinToString(",") { it.id.substringAfterLast(':') }
+                    try {
+                        val response = api.get(service,service.role.feature,mapOf("type" to type,"ids" to ids))
+                        val rows = response["items"]!!.jsonArray
+                        require(rows.size <= batch.size)
+                        for (row in rows) fields[type to row.jsonObject.text("id")] = row.jsonObject
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { continue } // Optional fields must not block the catalog.
+                }
+            }
+            result = result.map { item ->
+                val data = fields[item.type to item.id.substringAfterLast(':')] ?: return@map item
+                if (service.role == ApiRole.IMAGES) item.copy(
+                    poster = imageUrl(data.text("poster")), backdrop = imageUrl(data.text("backdrop"))
+                ) else item.copy(
+                    overview = data.text("overview","description").ifBlank { item.overview },
+                    rating = data.text("rating","vote_average").take(4).ifBlank { item.rating }
+                )
+            }
+        }
+        return result
     }
-    fun canonical(item: MediaItem): Map<String,String> {
-        val raw=item.raw; val external=raw["external_ids"] as? JsonObject
-        val imdb=raw.text("imdb_id").ifBlank { external?.text("imdb_id").orEmpty() }
-        val date=raw.text("first_air_date","release_date","year").ifBlank { item.year }
-        return linkedMapOf("id" to item.id,"title" to raw.text("title","name").ifBlank { item.title },
-            "original_title" to raw.text("original_title","original_name").ifBlank { item.originalTitle },
-            "original_language" to raw.text("original_language"),"imdb_id" to imdb,"year" to date.take(4),"type" to item.type).filterValues { it.isNotBlank() }
+
+    suspend fun details(type: String, id: String): MediaItem {
+        val catalog = owner(id)
+        return enrich(listOf(api.details(catalog,type,id)),catalog,store.read().filter { it.enabled }).single()
     }
+
+    private suspend fun playback(key: String): SourceConfiguration {
+        val catalog = owner(key)
+        return store.read().singleOrNull {
+            it.enabled && it.role == ApiRole.PLAYBACK && it.catalogId == catalog.id
+        } ?: error("Подключите API воспроизведения для этого каталога")
+    }
+
     suspend fun sources(input: MediaItem): Pair<MediaItem,List<SourceOption>> {
-        val item=if(input.type=="tv") details("tv",input.id) else input
-        val info=canonical(item)
-        val data=unwrapData(request("api/source/list",info)); val balancers=data["balancers"] as? JsonArray ?: JsonArray(emptyList())
-        return item.copy(canonicalInfo=info) to balancers.mapNotNull { (it as? JsonObject)?.let { o -> o.text("id","source_id","key").takeIf(String::isNotBlank)?.let { SourceOption(it,o.text("name","title","label").ifBlank { it }) } } }
+        val source = playback(input.id)
+        return input to listOf(SourceOption(source.id,source.name))
     }
-    suspend fun source(item: MediaItem, sourceId: String): JsonObject = unwrapData(request("api/source/$sourceId",item.canonicalInfo.ifEmpty { canonical(item) }))
-    suspend fun resolve(sourceId: String, data: JsonObject): JsonObject = unwrapData(request("api/source/$sourceId",mapOf("data" to encodeData(data))))
+
+    suspend fun source(item: MediaItem, sourceId: String): JsonObject {
+        val source = playback(item.id)
+        require(source.id == sourceId)
+        val result = api.get(source,"playback/${item.type}/${item.id.substringAfterLast(':')}")
+        require(streamUrls(result).all { it.startsWith("https://") })
+        return result
+    }
+
+    suspend fun resolve(sourceId: String, data: JsonObject): JsonObject {
+        val rows = store.read()
+        val source = rows.first { it.enabled && it.role == ApiRole.PLAYBACK && it.id == sourceId }
+        require(rows.any { it.enabled && it.role == ApiRole.CATALOG && it.id == source.catalogId })
+        val ticket = data.text("id")
+        require(ticket.matches(Regex("[A-Za-z0-9_-]{1,100}")))
+        return api.get(source,"streams/$ticket").also {
+            require(streamUrls(it).all { url -> url.startsWith("https://") })
+        }
+    }
 }
