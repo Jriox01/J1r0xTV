@@ -1,49 +1,49 @@
+workflows:
+  ios-check:
+    name: J1ROX TV iOS - Compile check
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      vars:
+        XCODE_PROJECT: "J1ROXTV.xcodeproj"
+        XCODE_SCHEME: "J1ROXTV"
+    triggering:
+      events:
+        - push
+        - pull_request
+      branch_patterns:
+        - pattern: "main"
+          include: true
+          source: false
+      cancel_previous_builds: true
+    when:
+      changeset:
+        includes:
+          - "J1ROX_TV_iOS/**"
+          - "codemagic.yaml"
+          - ".gitattributes"
+    scripts:
+      - name: Xcode version, project, shared scheme and target diagnostics
         script: |
           #!/bin/bash
           set -euo pipefail
-          keychain initialize
-          app-store-connect fetch-signing-files "$BUNDLE_ID" \
-            --type IOS_APP_STORE \
-            --create
-          keychain add-certificates
           cd "$CM_BUILD_DIR/J1ROX_TV_iOS"
-          xcode-project use-profiles
-      - name: Create signed archive
+          mkdir -p build/logs build/artifacts build/results
+          exec > >(tee build/logs/xcode-environment.log) 2>&1
+          xcodebuild -version
+          xcrun swift --version
+          git rev-parse HEAD
+          test -f "$XCODE_PROJECT/project.pbxproj"
+          test -f "$XCODE_PROJECT/xcshareddata/xcschemes/$XCODE_SCHEME.xcscheme"
+          xcodebuild -project "$XCODE_PROJECT" -list
+          xcodebuild -project "$XCODE_PROJECT" -scheme "$XCODE_SCHEME" \
+            -configuration Debug -sdk iphonesimulator \
+            -showBuildSettings CODE_SIGNING_ALLOWED=NO
+          # No external SPM, CocoaPods or Carthage dependencies in this project.
+      - name: BUILD - Debug iOS Simulator (unsigned)
         script: |
           #!/bin/bash
           set -euo pipefail
           cd "$CM_BUILD_DIR/J1ROX_TV_iOS"
-          xcodebuild archive \
-            -project "$XCODE_PROJECT" \
-            -scheme "$XCODE_SCHEME" \
-            -configuration Release \
-            -destination "generic/platform=iOS" \
-            -archivePath build/J1ROXTV.xcarchive \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
-            MARKETING_VERSION="$MARKETING_VERSION" \
-            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            2>&1 | tee build/logs/archive.log
-      - name: Export IPA
-        script: |
-          #!/bin/bash
-          set -euo pipefail
-          cd "$CM_BUILD_DIR/J1ROX_TV_iOS"
-          mkdir -p build/ipa
-          xcodebuild -exportArchive \
-            -archivePath build/J1ROXTV.xcarchive \
-            -exportPath build/ipa \
-            -exportOptionsPlist "$HOME/export_options.plist" \
-            2>&1 | tee build/logs/export.log
-          test -n "$(find build/ipa -maxdepth 1 -name '*.ipa' -print -quit)"
-    artifacts:
-      - J1ROX_TV_iOS/build/ipa/*.ipa
-      - J1ROX_TV_iOS/build/J1ROXTV.xcarchive/dSYMs/**/*.dSYM
-      - J1ROX_TV_iOS/build/logs/*.log
-      - /tmp/xcodebuild_logs/*.log
-    publishing:
-      app_store_connect:
-        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
-        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
-        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
-        submit_to_testflight: true
+          xcodebuild -project "$XCODE_PROJECT" -scheme "$XCODE_SCHEME" \
